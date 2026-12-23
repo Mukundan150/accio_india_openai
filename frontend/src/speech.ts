@@ -19,7 +19,7 @@ export function listen(lang: string, onText: (text: string) => void, onEnd: (err
 
 export function speak(text: string) {
   speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
+  const utterance = new SpeechSynthesisUtterance(text.replaceAll('**', ''));
   utterance.lang = /[\u0900-\u097f]/.test(text) ? 'hi-IN' : 'en-IN';
   speechSynthesis.speak(utterance);
 }

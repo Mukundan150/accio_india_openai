@@ -131,7 +131,8 @@ export default function Chat() {
             {m.running && <p className="animate-pulse text-sm text-muted">{m.running}…</p>}
             {m.content && (
               <div className={`max-w-[90%] whitespace-pre-wrap rounded-2xl px-4 py-2 text-sm ${m.role === 'user' ? 'bg-brand-dark text-white' : 'card'}`}>
-                {m.content}
+                {/* The model marks bold with **. Odd-numbered pieces are the marked ones; React escapes all of them. */}
+                {m.role === 'user' ? m.content : m.content.split(/\*\*(.+?)\*\*/g).map((part, n) => (n % 2 ? <strong key={n}>{part}</strong> : part))}
                 {m.role === 'assistant' && canSpeak && (
                   <span className="mt-1 flex gap-2 text-muted">
                     <button aria-label="Read aloud" onClick={() => speak(m.content)}><Volume2 size={14} /></button>
