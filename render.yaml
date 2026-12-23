@@ -3,6 +3,7 @@ services:
     name: twiggy-genie
     runtime: node
     plan: starter
+    region: singapore
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
@@ -14,4 +15,5 @@ services:
       - { key: SUPABASE_ANON_KEY, sync: false }
       - { key: SUPABASE_SERVICE_ROLE_KEY, sync: false }
       - { key: GEMINI_API_KEY, sync: false }
+      - { key: GEMINI_MODEL, value: gemini-3.5-flash-lite }
       - { key: PUBLIC_URL, sync: false }
