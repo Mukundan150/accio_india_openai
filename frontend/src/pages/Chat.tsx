@@ -6,6 +6,8 @@ import { canListen, canSpeak, listen, speak, speechLang } from '../speech';
 import PreviewCard from '../components/PreviewCard';
 import OrderTracker from '../components/OrderTracker';
 import DishCard from '../components/DishCard';
+import Suggestions from '../components/Suggestions';
+import { suggestedDishes } from '../suggestions';
 
 interface Message { role: 'user' | 'assistant'; content: string; meta?: { trace?: any[]; preview?: any; order?: any }; running?: string }
 
@@ -140,6 +142,9 @@ export default function Chat() {
                   </span>
                 )}
               </div>
+            )}
+            {m.role === 'assistant' && !m.running && !m.meta?.preview && !m.meta?.order && (
+              <Suggestions dishes={suggestedDishes(m.content, m.meta?.trace ?? [])} />
             )}
             {m.meta?.preview && !m.meta.order && <PreviewCard preview={m.meta.preview} onPlaced={(o) => navigate(`/orders/${o.order_id}`)} />}
             {m.meta?.order && <OrderTracker orderId={m.meta.order.order_id} />}
