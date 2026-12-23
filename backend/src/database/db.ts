@@ -20,6 +20,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 /** Supabase Postgres (or any Postgres) through DATABASE_URL. */
 function postgres(url: string): Db {
   const pool = new pg.Pool({ connectionString: url, max: 10 });
+  // Without this handler, a dropped idle connection would crash the process. The pool reconnects.
+  pool.on('error', (error) => console.error('Idle database connection lost:', error.message));
   return {
     query: async (sql, params) => (await pool.query(sql, params as any[])).rows,
     async tx(fn) {

@@ -11,7 +11,7 @@ Genie is its ordering assistant. One Express server provides the commerce API, t
 | Web app | Built; registration, cart, preview, checkout, tracking and explore clicked through locally |
 | Agent with a real LLM | Run locally with `gemini-3.5-flash-lite` |
 | Evaluations on `intents.json` | 37 of 40 passed (see below) |
-| Supabase Postgres and Supabase Auth | Code written, **not yet tested** against a real project |
+| Supabase Postgres and Supabase Auth | Tested against a real project (see below) |
 | Deployment, Dockerfile, `render.yaml` | **Not yet deployed or tested** |
 | Voice input and speech output | Built on browser APIs; **not tested with a microphone** |
 | Group ordering | Not implemented |
@@ -47,12 +47,19 @@ See [.env.example](.env.example). Keys are read by the server only; none reach t
 
 ## Using Supabase
 
-1. Create a project. Set `DATABASE_URL` to its **session pooler** connection string.
+1. Create a project **in the same region as your app server**. Set `DATABASE_URL` to its pooler connection
+   string: Session pooler (port 5432), or Transaction pooler (port 6543) if 5432 is blocked on your network.
    If the connection fails on the certificate, append `?uselibpqcompat=true&sslmode=require`
    (encrypted, certificate not verified), or configure Supabase's CA certificate.
 2. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` to use Supabase Auth.
    Without them, passwords are hashed with scrypt in the app's own table.
 3. Start the server (migrations and first seed run automatically).
+
+Checked on 23 December 2026 from India against a project in Sydney, through port 6543: schema and seed
+(120 restaurants, 3,000 dishes, repeatable), RLS on all 13 tables with nothing readable through the public key,
+Supabase Auth sign-up and login, the MCP smoke test, user isolation, and four simultaneous placements producing
+one order. **Latency was high** because each action makes several database round trips: about 3 s for a search,
+5.5 s to add to the cart, and 31 s for a chat order. Keep the server and database in one region.
 
 ## Evaluation token endpoint
 
