@@ -1,0 +1,159 @@
+import express, { type Request, type Response, type NextFunction } from 'express';
+import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { z } from 'zod';
+import { config } from './config.js';
+import { db } from './database/db.js';
+import { createEvalUser, getProfile, login, logout, register, requireAuth, updateProfile } from './auth/auth.js';
+import { getMenu, searchRestaurants } from './commerce/catalog.js';
+import { addToCart, clearCart, updateCartItem, viewCart } from './commerce/cart.js';
+import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder } from './commerce/orders.js';
+import { getPreferences, getSuggestions, resetPreferences } from './commerce/preferences.js';
+import { handleMcp, TOOLS } from './mcp/server.js';
+import { chat } from './agent/agent.js';
+import { LlmError, providerFromEnv, type LlmProvider } from './agent/llm.js';
+import { toAppError } from './api/errors.js';
+import { AppError } from './domain/rules.js';
+
+function openStream(res: Response) {
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
+  return (event: string, data: unknown) => void res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+const limit = (max: number, byUser = false) =>
+  rateLimit({
+    windowMs: 60_000, limit: max, standardHeaders: true, legacyHeaders: false,
+    ...(byUser ? { keyGenerator: (req: Request) => req.userId } : {}),
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in a minute.' } },
+  });
+
+export function createApp(llm: LlmProvider | null = providerFromEnv()) {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(helmet());
+  app.use(express.json({ limit: '50kb' }));
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && config.corsOrigins.includes(origin)) {
+      res.set({ 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version',
+        'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE', Vary: 'Origin' });
+      if (req.method === 'OPTIONS') return void res.sendStatus(204);
+    }
+    next();
+  });
+
+  app.get('/api/health', async (_req, res) => {
+    const database = await db.query('select 1').then(() => true, () => false);
+    res.status(database ? 200 : 503).json({
+      ok: database, database, ai_configured: Boolean(llm), ai_provider: llm?.name ?? null, ai_model: llm?.model ?? null,
+    });
+  });
+  app.get('/api/mcp-info', (req, res) => {
+    res.json({
+      url: `${config.publicUrl || `${req.protocol}://${req.get('host')}`}/mcp`,
+      tools: TOOLS.map((t) => ({ name: t.name, description: t.description, input: z.toJSONSchema(t.input, { io: 'input' }) })),
+    });
+  });
+
+  app.post('/api/eval/token', limit(120), async (req, res) => void res.json(await createEvalUser(req.body)));
+  app.post('/api/auth/register', limit(20), async (req, res) => void res.status(201).json(await register(req.body)));
+  app.post('/api/auth/login', limit(20), async (req, res) => void res.json(await login(req.body)));
+
+  app.post('/mcp', requireAuth, limit(240, true), handleMcp);
+  app.all('/mcp', (_req, res) => void res.status(405).set('Allow', 'POST').json({
+    jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed. This server is stateless; use POST.' }, id: null,
+  }));
+
+  const api = express.Router();
+  api.use(requireAuth);
+  api.post('/auth/logout', async (req, res) => { await logout(req.token); res.json({ ok: true }); });
+  api.get('/profile', async (req, res) => void res.json(await getProfile(req.userId)));
+  api.patch('/profile', async (req, res) => void res.json(await updateProfile(req.userId, req.body)));
+
+  api.get('/restaurants', async (req, res) => void res.json(await searchRestaurants(req.userId, req.query)));
+  api.get('/restaurants/:id/menu', async (req, res) => void res.json(await getMenu(req.userId, { ...req.query, restaurant_id: req.params.id })));
+
+  api.get('/cart', async (req, res) => void res.json(await viewCart(req.userId)));
+  api.post('/cart/items', async (req, res) => void res.json(await addToCart(req.userId, req.body)));
+  api.patch('/cart/items/:id', async (req, res) =>
+    void res.json(await updateCartItem(req.userId, { quantity: req.body?.quantity, dish_id: req.params.id })));
+  api.delete('/cart/items/:id', async (req, res) => void res.json(await updateCartItem(req.userId, { dish_id: req.params.id, quantity: 0 })));
+  api.delete('/cart', async (req, res) => void res.json(await clearCart(req.userId)));
+
+  api.post('/orders/preview', async (req, res) => void res.json(await previewOrder(req.userId, req.body ?? {})));
+  api.post('/orders/place', async (req, res) => void res.status(201).json(await placeOrder(req.userId, req.body)));
+  api.get('/orders', async (req, res) => void res.json(await listOrders(req.userId)));
+  api.get('/orders/:id', async (req, res) => void res.json(await trackOrder(req.userId, { order_id: req.params.id })));
+  api.post('/orders/:id/cancel', async (req, res) =>
+    void res.json(await cancelOrder(req.userId, { reason: req.body?.reason, order_id: req.params.id })));
+  api.get('/orders/:id/events', async (req, res) => {
+    const id = { order_id: String(req.params.id) };
+    let order = await trackOrder(req.userId, id); // ownership is checked before the stream opens
+    const send = openStream(res);
+    let closed = false;
+    res.on('close', () => (closed = true));
+    let last = '';
+    while (!closed) {
+      if (order.status !== last) { last = order.status; send('status', order); } else res.write(': ping\n\n');
+      if (order.status === 'DELIVERED' || order.status === 'CANCELLED') break;
+      await new Promise((r) => setTimeout(r, 1500));
+      order = await trackOrder(req.userId, id);
+    }
+    res.end();
+  });
+
+  api.get('/preferences', async (req, res) => void res.json(await getPreferences(req.userId)));
+  api.patch('/preferences', async (req, res) => {
+    const { enabled } = z.object({ enabled: z.boolean() }).parse(req.body);
+    await updateProfile(req.userId, { preferences_enabled: enabled });
+    res.json(await getPreferences(req.userId));
+  });
+  api.delete('/preferences', async (req, res) => { await resetPreferences(req.userId); res.json(await getPreferences(req.userId)); });
+  api.get('/suggestions', async (req, res) => void res.json(await getSuggestions(req.userId)));
+
+  api.get('/conversations', async (req, res) => void res.json(
+    await db.query('select id, title, created_at from conversations where user_id=$1 order by created_at desc limit 30', [req.userId])));
+  api.get('/conversations/:id', async (req, res) => {
+    const id = z.uuid().parse(req.params.id);
+    const owned = await db.query('select 1 from conversations where id=$1 and user_id=$2', [id, req.userId]);
+    if (!owned.length) throw new AppError('NOT_FOUND', 'No such conversation.', 404);
+    res.json(await db.query('select role, content, meta from messages where conversation_id=$1 order by id', [id]));
+  });
+
+  api.post('/chat', limit(30, true), async (req, res) => {
+    const input = z.object({ message: z.string().trim().min(1).max(1000), conversation_id: z.uuid().optional() }).parse(req.body);
+    const send = openStream(res);
+    const abort = new AbortController();
+    res.on('close', () => abort.abort());
+    try {
+      await chat({
+        userId: req.userId, token: req.token, message: input.message, conversationId: input.conversation_id, llm,
+        mcpUrl: `http://127.0.0.1:${req.socket.localPort}/mcp`, emit: send, signal: abort.signal,
+      });
+    } catch (error) {
+      if (!abort.signal.aborted) {
+        const safe = error instanceof LlmError ? { code: 'AI_PROVIDER_ERROR', message: error.message } : toAppError(error);
+        send('error', { code: safe.code, message: safe.message });
+      }
+    }
+    res.end();
+  });
+
+  app.use('/api', api);
+  app.use('/api', (_req, res) => void res.status(404).json({ error: { code: 'NOT_FOUND', message: 'No such endpoint.' } }));
+
+  const dist = resolve('dist');
+  if (existsSync(dist)) {
+    app.use(express.static(dist));
+    app.get('/{*path}', (_req, res) => res.sendFile(resolve(dist, 'index.html')));
+  }
+
+  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const { code, message, status } = toAppError(error);
+    if (res.headersSent) return void res.end();
+    res.status(status).json({ error: { code, message } });
+  });
+  return app;
+}
