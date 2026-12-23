@@ -1,0 +1,146 @@
+# 🧞 Twiggy Genie
+
+Order food from any AI assistant over MCP. Twiggy is a fictional food delivery platform in six Indian cities;
+Genie is its ordering assistant. One Express server provides the commerce API, the MCP server, the agent and the web app.
+
+## Status (23 December 2026)
+
+| Area | State |
+| --- | --- |
+| Commerce API, guardrails, order lifecycle, MCP server | Built; covered by automated tests |
+| Web app | Built; registration, cart, preview, checkout, tracking and explore clicked through locally |
+| Agent with a **real LLM** | **Not yet run** (no API key was configured) |
+| Evaluations on `intents.json` | **Not yet executed** |
+| Supabase Postgres and Supabase Auth | Code written, **not yet tested** against a real project |
+| Deployment, Dockerfile, `render.yaml` | **Not yet deployed or tested** |
+| Voice input and speech output | Built on browser APIs; **not tested with a microphone** |
+| Group ordering | Not implemented |
+
+## Quick start
+
+Needs Node.js 22 or newer.
+
+```bash
+npm install
+cp .env.example .env    # add GEMINI_API_KEY to enable chat
+npm run build
+npm start               # http://localhost:3000
+```
+
+With no `DATABASE_URL`, the server uses an embedded Postgres ([PGlite](https://pglite.dev)) in `.data/`,
+applies `supabase/migrations/`, and seeds the catalogue on first start.
+For development with reload: `npm run dev` (web on http://localhost:5173).
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | API with reload, plus Vite |
+| `npm run build` | Type-check everything and build the web app |
+| `npm start` | Run the server |
+| `npm run seed` | Upsert the 120 restaurants and 3,000 dishes (safe to repeat; stop the server first if using PGlite) |
+| `npm test` | Unit, API, MCP and agent-orchestration tests |
+| `npm run mcp:test` | Real MCP client against a running server (`BASE_URL` to change) |
+| `npm run eval` | Agent evaluation against a running server with an AI key |
+
+## Environment variables
+
+See [.env.example](.env.example). Keys are read by the server only; none reach the browser.
+
+## Using Supabase
+
+1. Create a project. Set `DATABASE_URL` to its **session pooler** connection string.
+   If the connection fails on the certificate, append `?uselibpqcompat=true&sslmode=require`
+   (encrypted, certificate not verified), or configure Supabase's CA certificate.
+2. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` to use Supabase Auth.
+   Without them, passwords are hashed with scrypt in the app's own table.
+3. Start the server (migrations and first seed run automatically).
+
+## Evaluation token endpoint
+
+```bash
+curl -X POST http://localhost:3000/api/eval/token \
+  -H "content-type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+```json
+{ "token": "tge_..." }
+```
+
+Each call creates a new isolated user with a city-centre demo address. The token works at once on `/mcp`
+and the REST API, and expires after 60 days. Limit: 120 requests per minute per IP.
+
+## MCP server
+
+`POST /mcp`, Streamable HTTP (stateless), header `Authorization: Bearer <token>`.
+
+```bash
+claude mcp add --transport http twiggy http://localhost:3000/mcp --header "Authorization: Bearer <token>"
+```
+
+MCP Inspector: `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, enter the URL and header.
+
+| Tool | Arguments (`?` optional) |
+| --- | --- |
+| `search_restaurants` | query? city? cuisine? restaurant_name? diet? allergens_to_exclude? min_price? max_price? min_rating? min_restaurant_rating? max_eta_minutes? min_spice_level? max_spice_level? include_closed? sort? limit? |
+| `get_menu` | restaurant_id, plus the dish filters above |
+| `add_to_cart` | dish_id, quantity?, mode? (`add`/`set`), replace_cart?, max_total?, max_eta_minutes?, allergens_to_exclude?, diet? |
+| `update_cart_item` | dish_id, quantity (0 removes) |
+| `clear_cart`, `view_cart` | none |
+| `preview_order` | max_total?, max_eta_minutes?, allergens_to_exclude?, diet? |
+| `place_order` | confirmation_id, acknowledge_high_value?, acknowledge_over_budget? |
+| `track_order` | order_id |
+| `cancel_order` | order_id, reason? |
+
+Full JSON Schemas: `tools/list`, or the in-app **Connect via MCP** page. Errors come back as
+`{"error":{"code","message"}}` with `isError: true`.
+
+An external client's `place_order` call proves it holds a fresh preview, **not** that a human approved it.
+That consent is the client's responsibility; the tool description asks for it. Genie's own app enforces it in code.
+
+## Example conversation
+
+Illustrative of the designed flow, not a recorded model run:
+
+> **You:** Something spicy under ₹300 in 30 minutes, no peanuts, I'm vegetarian
+> **Genie:** *(searches, adds to cart, previews)* … Shall I place it?
+> **You:** yes, place the order
+> **Genie:** Order placed! ORD-…
+
+## Rules enforced in code
+
+- **Diet:** veg → veg only; jain → veg and `jain_friendly`; eggetarian → veg and egg.
+- **Allergens:** checked at search, menu, add, update, preview and placement. Based on dataset tags only;
+  no promise about cross-contamination.
+- **Budget:** a cap stated for an order is hard. Exceeding the saved budget needs an acknowledgement.
+  Above ₹2,000 needs a separate acknowledgement. No fees or taxes are modelled.
+- **Confirmation:** random, stored hashed, five minutes, single use, void if cart, price, profile or address changes.
+- **Closed restaurants:** `is_open` is authoritative. `open_hours` is shown but not enforced.
+- **One city and one restaurant per cart.**
+- **ETA:** slowest dish's preparation time + Haversine distance at 22 km/h.
+
+## Order lifecycle
+
+`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, one step every `ORDER_STEP_SECONDS` (20).
+Cancellation is allowed in `PLACED` and `ACCEPTED`.
+
+## Evaluation results
+
+**Not yet executed.** After `npm run eval`, real numbers are written to `docs/eval-results.md` and `.json`.
+
+## Deployment
+
+Any host that runs a long-lived Node process with streaming responses (`render.yaml` and `Dockerfile` provided).
+Set `DATABASE_URL` to Supabase: most hosts erase local disks on redeploy. Serverless hosts are a poor fit
+for the order worker and SSE. The app must stay up until 31 January 2027, so avoid plans that sleep when idle,
+and check the Supabase and Gemini free-tier limits.
+
+## Features and limitations
+
+Included: streaming chat with a live tool trace, voice input and read-aloud (browser support varies),
+English/Hindi/Hinglish, preference memory (view, disable, reset), time-of-day suggestions, live tracking in chat.
+
+Limitations: no group ordering or payments; no dish photos (category emoji instead); Hindi quality depends on
+the model; OpenAI-compatible providers reply without token streaming; the web session token is kept in
+`localStorage`; rate limits are per server instance.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
