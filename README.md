@@ -3,6 +3,10 @@
 Order food from any AI assistant over MCP. Twiggy is a fictional food delivery platform in six Indian cities;
 Genie is its ordering assistant. One Express server provides the commerce API, the MCP server, the agent and the web app.
 
+**Live app:** https://accio-india-openai.onrender.com
+**MCP endpoint:** https://accio-india-openai.onrender.com/mcp
+**Evaluation token:** `POST https://accio-india-openai.onrender.com/api/eval/token`
+
 ## Status (23 December 2026)
 
 | Area | State |
@@ -12,7 +16,7 @@ Genie is its ordering assistant. One Express server provides the commerce API, t
 | Agent with a real LLM | Run locally with `gemini-3.5-flash-lite` |
 | Evaluations on `intents.json` | 37 of 40 passed (see below) |
 | Supabase Postgres and Supabase Auth | Tested against a real project (see below) |
-| Deployment, Dockerfile, `render.yaml` | **Not yet deployed or tested** |
+| Deployment | Live on Render (see below); the Dockerfile is untested |
 | Voice input and speech output | Built on browser APIs; **not tested with a microphone** |
 | Group ordering | Not implemented |
 
@@ -153,6 +157,11 @@ Any host that runs a long-lived Node process with streaming responses (`render.y
 Set `DATABASE_URL` to Supabase: most hosts erase local disks on redeploy. Serverless hosts are a poor fit
 for the order worker and SSE. The app must stay up until 31 January 2027, so avoid plans that sleep when idle,
 and check the Supabase and Gemini free-tier limits.
+
+Checked against the live URL on 23 December 2026: health, evaluation tokens, search, cart, diet refusal,
+confirmation checks, three simultaneous placements producing one order, user isolation, live tracking through to
+delivered, a chat order with the real model, and the MCP client smoke test. Typical API calls took 1.4 to 1.9 s,
+and the chat order 18 s. Browser sign-up on the live site was not part of these scripted checks.
 
 ## Features and limitations
 
