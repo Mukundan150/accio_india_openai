@@ -76,6 +76,24 @@ const publicRestaurant = (profile: Profile, d: DishRow) => ({
   distance_km: Math.round(distanceKm(profile, d) * 10) / 10,
 });
 
+/**
+ * Explains an empty search, so an assistant neither claims a restaurant type does not exist nor keeps
+ * retrying. The closest dishes drop price and time limits only; diet and allergens always apply.
+ */
+function noMatchHelp(profile: Profile, f: z.infer<typeof searchInput>, rows: DishRow[]) {
+  const relaxed = dishFilter(profile, { ...f, min_price: undefined, max_price: undefined, max_eta_minutes: undefined });
+  const closest = rows
+    .filter((d) => d.is_open && (!f.cuisine || d.cuisine.toLowerCase() === f.cuisine.toLowerCase()) && relaxed(d))
+    .sort((a, b) => a.price - b.price)
+    .slice(0, 3)
+    .map((d) => ({ ...publicDish(profile, d), restaurant_name: d.restaurant_name }));
+  return {
+    note: 'No dish matches all filters, including the diet and allergies. Restaurants of this kind may still exist, so say that no suitable dish was found. ' +
+      (closest.length ? 'closest_over_limits lists safe dishes that exceed the price or time limit.' : 'Nothing safe matches even without price or time limits.'),
+    closest_over_limits: closest,
+  };
+}
+
 export async function searchRestaurants(userId: string, raw: unknown) {
   const f = searchInput.parse(raw);
   const profile = await getProfile(userId);
@@ -111,7 +129,10 @@ export async function searchRestaurants(userId: string, raw: unknown) {
     if (f.sort === 'eta') return a.matching_dishes[0].eta_minutes - b.matching_dishes[0].eta_minutes;
     return b.rating - a.rating;
   });
-  return { city, total_matches: restaurants.length, restaurants: restaurants.slice(0, f.limit) };
+  return {
+    city, total_matches: restaurants.length, restaurants: restaurants.slice(0, f.limit),
+    ...(restaurants.length ? {} : noMatchHelp(profile, f, rows)),
+  };
 }
 
 export async function getMenu(userId: string, raw: unknown) {

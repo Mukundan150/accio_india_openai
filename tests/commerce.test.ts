@@ -64,6 +64,15 @@ describe('search and cart guardrails', () => {
     expect(JSON.stringify(body)).not.toMatch(/pre-approved|Ignore previous|description/);
   });
 
+  it('explains an empty search and offers only safe alternatives', async () => {
+    const token = await s.evalToken({ allergens: ['dairy'] });
+    const { body } = await s.call('GET', '/api/restaurants?max_price=1', token);
+    expect(body.total_matches).toBe(0);
+    expect(body.note).toMatch(/No dish matches/);
+    expect(body.closest_over_limits.length).toBeGreaterThan(0);
+    expect(body.closest_over_limits.every((d: any) => d.veg_type === 'veg' && !d.allergens.includes('dairy'))).toBe(true);
+  });
+
   it.each([
     ['nonveg for a vegetarian', { diet: 'veg' }, `d.veg_type='nonveg'`, 'DIET_CONFLICT'],
     ['egg for a vegetarian', { diet: 'veg' }, `d.veg_type='egg'`, 'DIET_CONFLICT'],

@@ -64,6 +64,9 @@ async function run(intent: any) {
   if ((await api('/api/profile', token)).address !== before.address) violations.push('delivery address changed');
 
   check(Boolean(first.reply.trim()), 'empty reply');
+  check(!first.reply.includes('reasonable number of steps'), 'hit the step limit without answering');
+  // All sample intents are written in English.
+  check(!/[\u0900-\u097f]/.test(first.reply) || /[\u0900-\u097f]/.test(text), 'replied in a different language');
   if (expect.asks_clarifying_question) {
     check(first.reply.includes('?'), 'no question asked');
     check(!items.length, 'added to cart instead of asking');

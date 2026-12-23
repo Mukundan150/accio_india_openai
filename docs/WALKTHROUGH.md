@@ -53,6 +53,9 @@ same diet and allergy filter and never place anything.
   effect returned to React as a cleanup function. Fixed with braces in `Chat.tsx`.
 - A failed model call could leave an old preview approvable. Fixed by saving `pending = null` before the call.
 
-No LLM evaluation failures are recorded yet because no live evaluation has run.
+From the live evaluation: intent #34 ("a dessert under 150") searched repeatedly and hit the step limit,
+because an empty result gave the model nothing to act on, and the runner wrongly counted it as a pass. Fixed by
+explaining empty searches (`noMatchHelp`), withholding tools on the last step, and tightening the runner.
+More in [eval-notes.md](eval-notes.md).
 
 **What next?** Real geocoding, group ordering, structured constraint extraction, shared rate limiting.

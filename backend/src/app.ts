@@ -134,7 +134,10 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
       });
     } catch (error) {
       if (!abort.signal.aborted) {
-        const safe = error instanceof LlmError ? { code: 'AI_PROVIDER_ERROR', message: error.message } : toAppError(error);
+        // A timeout can also hit while the model's reply is still streaming.
+        const safe = error instanceof LlmError || (error as Error).name === 'TimeoutError'
+          ? { code: 'AI_PROVIDER_ERROR', message: error instanceof LlmError ? error.message : 'The AI provider took too long. Please try again.' }
+          : toAppError(error);
         send('error', { code: safe.code, message: safe.message });
       }
     }

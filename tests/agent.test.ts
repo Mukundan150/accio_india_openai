@@ -69,6 +69,14 @@ describe('agent orchestration', () => {
     expect(await orders(token)).toHaveLength(0);
   });
 
+  it('always answers: the last step is offered no tools', async () => {
+    const token = await s.evalToken({ diet: 'nonveg' });
+    script = [...Array(7).fill(use('view_cart')), 'Here is what I found.'];
+    const res = await s.chat(token, 'keep looking');
+    expect(offered).toHaveLength(0);
+    expect(res.text).toBe('Here is what I found.');
+  });
+
   it('asks a second time above ₹2000 and needs the amount', async () => {
     const token = await s.evalToken({ diet: 'nonveg', budget: 100000 });
     script = [use('add_to_cart', { dish_id: 'D0001', quantity: 10 }), use('preview_order'), 'Confirm ₹3430?'];

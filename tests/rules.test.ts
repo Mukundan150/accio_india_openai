@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dietAllows, estimateEta, distanceKm, isApproval, normalizeAllergens, parseConstraints } from '../backend/src/domain/rules.js';
 import { constrainArgs } from '../backend/src/agent/agent.js';
+import { retryDelayMs } from '../backend/src/agent/llm.js';
 import { mealPeriod } from '../backend/src/commerce/preferences.js';
 
 const dish = (veg_type: string, jain_friendly = false) => ({ veg_type, jain_friendly, allergens: [] });
@@ -69,6 +70,14 @@ describe('agent argument guard', () => {
     const c = { max_total: 300, allergens: ['peanut' as const] };
     expect(constrainArgs('add_to_cart', { dish_id: 'D0001', max_total: 9000 }, c))
       .toMatchObject({ max_total: 300, allergens_to_exclude: ['peanut'] });
+  });
+});
+
+describe('rate limit backoff', () => {
+  it('waits as long as the provider asks, capped at a minute', () => {
+    expect(retryDelayMs('{"retryDelay": "23s"}', 0)).toBe(24000);
+    expect(retryDelayMs('Please retry in 300s.', 0)).toBe(60000);
+    expect(retryDelayMs('busy', 1)).toBe(6000);
   });
 });
 

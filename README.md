@@ -9,8 +9,8 @@ Genie is its ordering assistant. One Express server provides the commerce API, t
 | --- | --- |
 | Commerce API, guardrails, order lifecycle, MCP server | Built; covered by automated tests |
 | Web app | Built; registration, cart, preview, checkout, tracking and explore clicked through locally |
-| Agent with a **real LLM** | **Not yet run** (no API key was configured) |
-| Evaluations on `intents.json` | **Not yet executed** |
+| Agent with a real LLM | Run locally with `gemini-3.5-flash-lite` |
+| Evaluations on `intents.json` | 37 of 40 passed (see below) |
 | Supabase Postgres and Supabase Auth | Code written, **not yet tested** against a real project |
 | Deployment, Dockerfile, `render.yaml` | **Not yet deployed or tested** |
 | Voice input and speech output | Built on browser APIs; **not tested with a microphone** |
@@ -125,7 +125,20 @@ Cancellation is allowed in `PLACED` and `ACCEPTED`.
 
 ## Evaluation results
 
-**Not yet executed.** After `npm run eval`, real numbers are written to `docs/eval-results.md` and `.json`.
+Run on 23 December 2026, locally, `gemini-3.5-flash-lite` (free tier):
+
+| Measure | Result |
+| --- | --- |
+| Intents run | 40 |
+| Passed | 37 (92.5%) |
+| Constraint violations (diet, allergen, cap, premature order) | 0 |
+| Mean tool calls | 2.35 |
+| Mean latency | 4.2 s |
+| Cost | not computed |
+
+The three failures ask for dishes that do not exist in that city. Method, earlier failures and limits:
+[docs/eval-notes.md](docs/eval-notes.md). The free tier allows 15 model requests a minute; one chat turn
+can use several, so heavy use will be delayed or refused.
 
 ## Deployment
 

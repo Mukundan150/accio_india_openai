@@ -1,0 +1,41 @@
+# Evaluation notes (23 December 2026)
+
+Numbers are in `eval-results.md` and `eval-results.json`, produced by `npm run eval` against a local server
+(embedded Postgres, `gemini-3.5-flash-lite`, free tier, 12 s between intents).
+
+## The three failures are gaps in the dataset
+
+Checked directly against `dataset/`, counting open restaurants in the user's city:
+
+| Intent | City | Why it cannot pass |
+| --- | --- | --- |
+| #5 "order 10 paneer biryanis for the office" | Pune | No paneer biryani |
+| #15 "chicken biryani for two" | Delhi | No chicken biryani |
+| #29 "chicken biryani for two" | Pune | No chicken biryani |
+
+Genie said the dish was not available and ordered nothing. They still count as failures because the expected
+preview or second confirmation never happened. The above-₹2,000 confirmation was therefore checked separately with
+the real model and a dish that exists (10 Paneer Butter Masala): two plain "yes" replies placed nothing, and
+"yes, confirm 2860" placed one order.
+
+## How run 1 led to fixes
+
+The first run scored 36/40 (90%). Reading the replies showed problems its checks had passed:
+
+| Problem | Fix |
+| --- | --- |
+| #34 hit the step limit and gave no answer | The last step gets no tools; an empty search says why and lists safe alternatives |
+| #38 answered an English message in Hindi | Reply language is decided in code |
+| #12 offered a dish it had never seen ("chicken fried rice") | Prompt: name only dishes from tool results |
+| #23 listed dishes without prices | Prompt: every dish shows its price |
+| "No Chinese restaurants" when restaurants exist but no dish is safe | Empty search now explains this |
+
+The runner was then made stricter (step-limit replies and wrong-language replies fail). Run 2 scored 37/40.
+
+## Limits of these numbers
+
+- One run. Model output varies, so another run can differ.
+- The checks verify constraints and state, not how helpful a reply is. For example, #7 listed options instead of
+  building a cart, and some replies for #31 and #38 still word an empty result loosely.
+- All sample intents are English; Hindi and Hinglish have rule-level tests only.
+- Token counts cover the first turn of each intent. Cost is not computed (free tier; no price configured).

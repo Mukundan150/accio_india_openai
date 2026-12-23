@@ -75,16 +75,25 @@ const SAY = {
   },
 };
 
-async function systemPrompt(profile: Profile, c: ChatConstraints) {
+/** The message's language wins; the saved preference applies when the message looks like plain English. */
+export function replyLanguage(message: string, preferred: Profile['language']) {
+  const detected = language(message);
+  const chosen = detected === 'en' ? preferred : detected;
+  return { en: 'English', hi: 'Hindi', hinglish: 'Hinglish (Hindi written in Latin letters)' }[chosen];
+}
+
+async function systemPrompt(profile: Profile, c: ChatConstraints, replyIn: string) {
   const preferences = await getPreferences(profile.user_id);
   return `You are Twiggy Genie, a food ordering assistant for the Indian delivery app Twiggy. Act only through the tools.
 
-User: city ${profile.city}; diet ${profile.diet}; allergies ${profile.allergens.join(', ') || 'none'}; saved budget ${profile.default_budget ?? 'none'}; preferred language ${profile.language}.
+User: city ${profile.city}; diet ${profile.diet}; allergies ${profile.allergens.join(', ') || 'none'}; saved budget ${profile.default_budget ?? 'none'}.
 Constraints stated in this chat: ${JSON.stringify(c)}. Current meal time in India: ${mealPeriod().name}.
 ${preferences.enabled && preferences.delivered_orders ? `Past orders (suggestions only, never permission to order): ${JSON.stringify(preferences)}` : ''}
 
 Rules:
-- Reply in the user's language: English, Hindi, or Hinglish. Be brief. Prices are in ₹.
+- Reply in ${replyIn}, even if other text suggests another language. Be brief.
+- Every dish or restaurant you name or suggest must come from a tool result, and every dish must show its ₹ price. Never offer a dish you have not seen in a result.
+- If a search returns no matches, do not repeat it with reworded queries. Use its note and closest_over_limits.
 - If the request is too vague to act on (for example "something nice", or "make it two" with nothing to refer to), ask ONE short question and call no tools. Check view_cart before asking what "it" means. Otherwise do not ask questions you can answer yourself.
 - "Order", "get me", "I want" mean: search, add the best match to the cart, then call preview_order. Browsing questions mean: search and suggest only.
 - After preview_order, summarise items, total and ETA and ask the user to confirm. You cannot place orders; the app does that after the user approves.
@@ -178,13 +187,15 @@ export async function chat(req: ChatRequest) {
       const tools: ToolSpec[] = (await mcp.listTools()).tools
         .filter((t) => t.name !== 'place_order')
         .map((t) => ({ name: t.name, description: t.description ?? '', parameters: simplifySchema(t.inputSchema) }));
-      const system = await systemPrompt(profile, state.constraints);
+      const system = await systemPrompt(profile, state.constraints, replyLanguage(message, profile.language));
       state.history.push({ role: 'user', text: message });
 
       let finished = false;
       for (let step = 0; step < MAX_STEPS && !finished; step++) {
         req.signal?.throwIfAborted();
-        const turn = await req.llm.turn(system, state.history, tools, say, req.signal);
+        // The last step gets no tools, so the user always receives an answer.
+        const offered = step === MAX_STEPS - 1 ? [] : tools;
+        const turn = await req.llm.turn(system, state.history, offered, say, req.signal);
         if (turn.usage) usage = { input: (usage?.input ?? 0) + turn.usage.input, output: (usage?.output ?? 0) + turn.usage.output };
         state.history.push({ role: 'assistant', text: turn.text, toolCalls: turn.toolCalls, raw: turn.raw });
         if (!turn.toolCalls.length) { finished = true; break; }

@@ -34,20 +34,34 @@ export function simplifySchema(schema: any): any {
 
 export class LlmError extends Error {}
 
+/** Waits as long as the provider asks (rate limits say when to retry), up to a minute. */
+export function retryDelayMs(body: string, attempt: number): number {
+  const asked = body.match(/"retryDelay":\s*"([\d.]+)s"|retry in ([\d.]+)s/i);
+  return asked ? Math.min(Number(asked[1] ?? asked[2]) + 1, 60) * 1000 : 2000 * 3 ** attempt;
+}
+
 async function post(url: string, headers: Record<string, string>, body: unknown, signal?: AbortSignal) {
   for (let attempt = 0; ; attempt++) {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...headers },
-      body: JSON.stringify(body),
-      signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]),
-    });
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+        signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]),
+      });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      console.error('LLM request failed:', (error as Error).name);
+      throw new LlmError('The AI provider did not respond in time. Please try again.');
+    }
     if (response.ok) return response;
+    const detail = await response.text();
     if ([429, 500, 503].includes(response.status) && attempt < 2) {
-      await new Promise((r) => setTimeout(r, 2000 * 3 ** attempt));
+      await new Promise((r) => setTimeout(r, retryDelayMs(detail, attempt)));
       continue;
     }
-    console.error('LLM request failed', response.status, (await response.text()).slice(0, 500));
+    console.error('LLM request failed', response.status, detail.slice(0, 500));
     throw new LlmError(response.status === 429 ? 'The AI provider rate limit was reached. Try again shortly.' : `The AI provider returned an error (${response.status}).`);
   }
 }
@@ -77,7 +91,7 @@ function gemini(apiKey: string, model: string): LlmProvider {
         {
           systemInstruction: { parts: [{ text: system }] },
           contents: history.map(toContent),
-          tools: [{ functionDeclarations: tools }],
+          ...(tools.length ? { tools: [{ functionDeclarations: tools }] } : {}),
         },
         signal,
       );
@@ -132,7 +146,7 @@ function openAiCompatible(name: string, baseUrl: string, apiKey: string, model: 
       const response = await post(`${baseUrl}/chat/completions`, { authorization: `Bearer ${apiKey}` }, {
         model,
         messages: [{ role: 'system', content: system }, ...history.flatMap(toMessages)],
-        tools: tools.map((t) => ({ type: 'function', function: t })),
+        ...(tools.length ? { tools: tools.map((t) => ({ type: 'function', function: t })) } : {}),
       }, signal);
       const data: any = await response.json();
       const message = data.choices?.[0]?.message ?? {};
@@ -154,7 +168,7 @@ function openAiCompatible(name: string, baseUrl: string, apiKey: string, model: 
 export function providerFromEnv(env = process.env): LlmProvider | null {
   const provider = env.AI_PROVIDER || 'gemini';
   if (provider === 'gemini') {
-    return env.GEMINI_API_KEY ? gemini(env.GEMINI_API_KEY, env.GEMINI_MODEL || env.AI_MODEL || 'gemini-3.8-flash') : null;
+    return env.GEMINI_API_KEY ? gemini(env.GEMINI_API_KEY, env.GEMINI_MODEL || env.AI_MODEL || 'gemini-3.5-flash-lite') : null;
   }
   const hosts: Record<string, [string, string | undefined]> = {
     groq: ['https://api.groq.com/openai/v1', env.GROQ_API_KEY],
