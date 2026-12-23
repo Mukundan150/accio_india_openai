@@ -28,5 +28,23 @@ export function suggestedDishes(reply: string, trace: any[]): Suggestion[] {
     }
   }
   const position = (s: Suggestion) => reply.toLowerCase().indexOf(s.name.toLowerCase());
-  return picked.sort((a, b) => position(a) - position(b)).slice(0, 6);
+  return picked.sort((a, b) => position(a) - position(b)).slice(0, 10);
 }
+
+/** The offered dishes named on one line of a reply. A restaurant named on the line settles shared dish names. */
+export function dishesInLine(line: string, dishes: Suggestion[]): Suggestion[] {
+  const text = line.toLowerCase();
+  let remaining = text;
+  const picked: Suggestion[] = [];
+  for (const name of [...new Set(dishes.map((d) => d.name))].sort((a, b) => b.length - a.length)) {
+    if (!remaining.includes(name.toLowerCase())) continue;
+    remaining = remaining.replaceAll(name.toLowerCase(), '\n');
+    const sameName = dishes.filter((d) => d.name === name);
+    picked.push(sameName.find((d) => text.includes(d.restaurant.toLowerCase())) ?? sameName[0]);
+  }
+  return picked;
+}
+
+// Only a reply that is offering choices is clickable, not one reporting on the cart or an order.
+export const offersChoices = (meta?: { trace?: any[]; preview?: unknown; order?: unknown }) =>
+  !meta?.preview && !meta?.order && (meta?.trace ?? []).every((t) => t.name === 'search_restaurants' || t.name === 'get_menu');

@@ -6,8 +6,8 @@ import { canListen, canSpeak, listen, speak, speechLang } from '../speech';
 import PreviewCard from '../components/PreviewCard';
 import OrderTracker from '../components/OrderTracker';
 import DishCard from '../components/DishCard';
-import Suggestions from '../components/Suggestions';
-import { suggestedDishes } from '../suggestions';
+import ReplyText from '../components/ReplyText';
+import { offersChoices, suggestedDishes } from '../suggestions';
 
 interface Message { role: 'user' | 'assistant'; content: string; meta?: { trace?: any[]; preview?: any; order?: any }; running?: string }
 
@@ -133,8 +133,12 @@ export default function Chat() {
             {m.running && <p className="animate-pulse text-sm text-muted">{m.running}…</p>}
             {m.content && (
               <div className={`max-w-[90%] whitespace-pre-wrap rounded-2xl px-4 py-2 text-sm ${m.role === 'user' ? 'bg-brand-dark text-white' : 'card'}`}>
-                {/* The model marks bold with **. Odd-numbered pieces are the marked ones; React escapes all of them. */}
-                {m.role === 'user' ? m.content : m.content.split(/\*\*(.+?)\*\*/g).map((part, n) => (n % 2 ? <strong key={n}>{part}</strong> : part))}
+                {m.role === 'user' ? m.content : (
+                  <ReplyText content={m.content} disabled={busy}
+                    // Earlier turns count too: a follow-up reply may list dishes without searching again.
+                    dishes={offersChoices(m.meta) && !m.running ? suggestedDishes(m.content, messages.slice(0, i + 1).flatMap((x) => x.meta?.trace ?? [])) : []}
+                    onPick={(d) => send(`Order 1 ${d.name} from ${d.restaurant}`)} />
+                )}
                 {m.role === 'assistant' && canSpeak && (
                   <span className="mt-1 flex gap-2 text-muted">
                     <button aria-label="Read aloud" onClick={() => speak(m.content)}><Volume2 size={14} /></button>
@@ -142,9 +146,6 @@ export default function Chat() {
                   </span>
                 )}
               </div>
-            )}
-            {m.role === 'assistant' && !m.running && !m.meta?.preview && !m.meta?.order && (
-              <Suggestions dishes={suggestedDishes(m.content, m.meta?.trace ?? [])} />
             )}
             {m.meta?.preview && !m.meta.order && <PreviewCard preview={m.meta.preview} onPlaced={(o) => navigate(`/orders/${o.order_id}`)} />}
             {m.meta?.order && <OrderTracker orderId={m.meta.order.order_id} />}
