@@ -57,7 +57,8 @@ function embedded(dir: string): Db {
 export let db: Db;
 
 export async function initDb(dir = config.pgliteDir): Promise<Db> {
-  db = config.databaseUrl ? postgres(config.databaseUrl) : embedded(dir);
+  // An explicit in-memory database is always honoured, so tests cannot reach a real one.
+  db = config.databaseUrl && !dir.startsWith('memory://') ? postgres(config.databaseUrl) : embedded(dir);
   const migrations = join(root, 'supabase/migrations');
   for (const file of readdirSync(migrations).sort()) {
     await db.exec(readFileSync(join(migrations, file), 'utf8'));
