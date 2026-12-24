@@ -238,13 +238,14 @@ Measured 24 December 2026 unless stated.
 | Measure | Result |
 | --- | --- |
 | Live, static home page | about 0.5 s |
-| Live, API requests (deployed build `09125c4`) | 0.5 to 1.6 s; lifecycle run of 58 requests: median 1.9 s, P95 4.4 s (an earlier run: 1.6 s, 3.2 s) |
+| Live, view cart (build `b5ffd92`, 20 requests) | median 0.9 s, range 0.8 to 1.6 s (about 1.5 s before, 3 requests) |
+| Live, lifecycle run of 58 requests (build `b5ffd92`) | 34 of 34 passed; median 1.6 s, P95 3.4 s |
 | Simulated 200 ms database round trip, view cart | 1,499 ms before, 431 ms after |
 | Same, one order | 1,269 ms before, 861 ms after |
 | Local load test, 50 users at once, no model (embedded database) | 0 errors; slowest P95 about 1.1 s |
 | Frontend first load | 343 kB of JavaScript (107 kB gzipped); other pages load on demand |
 
-The changes behind the "after" column are not deployed yet, so their live effect is unmeasured.
+The first request after a quiet spell is slower, because new database connections have to be opened.
 
 The live app's latency is mostly database distance: the database is in Supabase `ap-southeast-2` (Sydney), and
 [render.yaml](render.yaml) asks for Singapore. Keeping both in one region would help more than any code change.
