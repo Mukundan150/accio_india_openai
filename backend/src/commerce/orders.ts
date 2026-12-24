@@ -89,7 +89,11 @@ async function place(userId: string, input: z.infer<typeof placeInput>) {
       [hash, userId],
     );
     if (!confirmation) throw new AppError('CONFIRMATION_INVALID', 'Unknown confirmation id.', 409);
-    if (confirmation.consumed_at) throw new AppError('CONFIRMATION_INVALID', 'This confirmation was already used.', 409);
+    if (confirmation.consumed_at) {
+      // A retry after a lost reply must learn that the order exists, or the user may order twice.
+      const [placed] = await q('select id from orders where confirmation_hash=$1', [hash]);
+      throw new AppError('CONFIRMATION_INVALID', `This confirmation was already used: it placed order ${placed?.id}. Track that order instead of ordering again.`, 409);
+    }
     if (confirmation.expired) throw new AppError('CONFIRMATION_EXPIRED', 'The preview expired. Preview the order again.', 409);
 
     const profile = await getProfile(userId, q);

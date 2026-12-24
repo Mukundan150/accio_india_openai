@@ -212,7 +212,13 @@ Illustrative of the designed flow, not a recorded model run:
 ## Order lifecycle
 
 `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, one step every `ORDER_STEP_SECONDS` (20).
-Cancellation is allowed in `PLACED` and `ACCEPTED`.
+Cancellation (`→ CANCELLED`) is allowed to the owner in `PLACED` and `ACCEPTED` only. Status is derived from the
+stored creation time, so it survives restarts. The web app follows it live over server-sent events.
+See [ARCHITECTURE.md](ARCHITECTURE.md#cart-to-order) for cart, checkout, simulator and tracking.
+
+`npm test` covers the ordering flow in `tests/order-lifecycle.test.ts` and `tests/restart.test.ts`, on an embedded
+database with no model calls. Limits: `open_hours` is not enforced (only `is_open`); no per-dish availability;
+no payments; concurrency is tested on the embedded database, which runs one transaction at a time.
 
 ## Evaluation results
 

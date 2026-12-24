@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check } from 'lucide-react';
-import { api, stream } from '../api';
+import { api, ApiError, stream } from '../api';
 import Skeleton from './Skeleton';
 
 const STEPS = [
@@ -31,6 +31,8 @@ export function useLiveOrder(orderId: string) {
           await stream(`/orders/${orderId}/events`, (_e, data) => { status = data.status; setOrder(data); setError(''); }, abort.signal);
         } catch (e) {
           if (abort.signal.aborted) return;
+          // Asking again cannot make an order appear, or become yours.
+          if (e instanceof ApiError && e.code === 'ORDER_NOT_FOUND') return setError(e.message);
           setError(`${(e as Error).message} Reconnecting…`);
         }
         if (!done(status)) await new Promise((r) => setTimeout(r, 3000));

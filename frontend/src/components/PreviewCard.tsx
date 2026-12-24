@@ -19,8 +19,9 @@ export default function PreviewCard({ preview, onPlaced, superseded }: { preview
 
   // The server is the authority (it rejects stale ids); this only stops the button from inviting a failure.
   const invalid = !preview.confirmation_id ? 'This is an earlier preview.'
+    : failure?.code === 'CONFIRMATION_INVALID' ? failure.message // says which order a used one placed
     : now >= expiry || failure?.code === 'CONFIRMATION_EXPIRED' ? 'This preview has expired. Preview the order again.'
-    : superseded || (cart && cart.version > preview.cart_version) || failure?.code === 'CART_CHANGED' || failure?.code === 'CONFIRMATION_INVALID'
+    : superseded || (cart && cart.version > preview.cart_version) || failure?.code === 'CART_CHANGED'
       ? 'Replaced by a newer cart or preview.' : '';
   const blocked = (preview.requires_high_value_ack && !highOk) || (preview.requires_over_budget_ack && !overOk);
 

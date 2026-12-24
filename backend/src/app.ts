@@ -7,7 +7,7 @@ import { config } from './config.js';
 import { db } from './database/db.js';
 import {
   createEvalUser, getProfile, login, logout, register, requestPasswordReset, requireAuth, resendVerification, resetPassword,
-  supabaseEnabled, updateProfile, verificationRequired,
+  supabaseEnabled, updateProfile, userForToken, verificationRequired,
 } from './auth/auth.js';
 import { DAY, QUARTER_HOUR, byEmail, byUser, clientIp, concurrencyLimit, limit } from './security/limits.js';
 import { getMenu, searchRestaurants } from './commerce/catalog.js';
@@ -142,6 +142,8 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
       if (order.status !== last) { last = order.status; send('status', order); } else res.write(': ping\n\n');
       if (order.status === 'DELIVERED' || order.status === 'CANCELLED') break;
       await new Promise((r) => setTimeout(r, 1500));
+      // Logging out or expiry ends a stream that is already open, too.
+      if (!(await userForToken(req.token))) break;
       order = await trackOrder(req.userId, id);
     }
     res.end();

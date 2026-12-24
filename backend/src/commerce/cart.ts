@@ -99,6 +99,16 @@ export function assertCartValid(profile: Profile, cart: CartRow, rows: Awaited<R
   return summary;
 }
 
+/** Why this cart could not be ordered as it stands, or null. */
+function cartWarning(profile: Profile, cart: CartRow, rows: Awaited<ReturnType<typeof loadItems>>): string | null {
+  try {
+    assertCartValid(profile, cart, rows);
+    return null;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
 /** Stores stated constraints on the cart. Allergens only accumulate until the cart is emptied. */
 export function applyConstraints(cart: CartRow, c: z.infer<typeof constraintInput>): boolean {
   const before = JSON.stringify(cart);
@@ -165,13 +175,7 @@ export async function viewCart(userId: string) {
     const cart = await lockCart(q, userId);
     const profile = await getProfile(userId, q);
     const rows = await loadItems(q, userId);
-    let warning: string | null = null;
-    try {
-      assertCartValid(profile, cart, rows);
-    } catch (error) {
-      warning = (error as Error).message;
-    }
-    return { ...summarize(profile, cart, rows), warning };
+    return { ...summarize(profile, cart, rows), warning: cartWarning(profile, cart, rows) };
   });
 }
 
@@ -204,7 +208,10 @@ export async function addToCart(userId: string, raw: unknown) {
         throw new AppError('CART_RESTAURANT_CONFLICT',
           'Your cart has items from another restaurant. Ask the user before replacing it (replace_cart=true).', 409);
       }
+      // Only the dishes go. Limits stated for this order, allergies above all, stay with it.
+      const { max_total, max_eta, extra_allergens, extra_diet } = cart;
       await emptyCart(q, cart);
+      Object.assign(cart, { max_total, max_eta, extra_allergens, extra_diet });
     }
     applyConstraints(cart, input);
     cart.restaurant_id = dish.restaurant_id;
@@ -238,7 +245,8 @@ export async function updateCartItem(userId: string, raw: unknown) {
     if (!rows.length) await emptyCart(q, cart);
     else await saveCart(q, cart);
     if (next > existing.quantity) assertCartValid(profile, cart, rows);
-    return { ...summarize(profile, cart, rows), warning: null };
+    // Reducing is allowed on a cart that breaks a rule, and the answer must still say that it does.
+    return { ...summarize(profile, cart, rows), warning: rows.length ? cartWarning(profile, cart, rows) : null };
   });
 }
 

@@ -15,7 +15,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     reload();
     window.addEventListener('cart-changed', reload);
-    return () => window.removeEventListener('cart-changed', reload);
+    // Another tab or an MCP client may have changed the cart meanwhile.
+    window.addEventListener('focus', reload);
+    return () => {
+      window.removeEventListener('cart-changed', reload);
+      window.removeEventListener('focus', reload);
+    };
   }, [reload]);
   return <Context.Provider value={{ cart, error, reload }}>{children}</Context.Provider>;
 }

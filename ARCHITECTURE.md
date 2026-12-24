@@ -144,10 +144,57 @@ Starting the microphone stops any reply being read aloud.
 
 ## Cart to order
 
-`preview_order` validates the cart and stores a snapshot with cart and profile versions under the hash of a
-random ID. `place_order` runs in one transaction: lock the cart row, check owner, unused, unexpired, versions,
-restaurant, diet, allergens, caps, prices and acknowledgements, then consume, insert the order and empty the cart.
-A failed check rolls back, leaving the confirmation usable. `orders.confirmation_hash` is also unique.
+```
+Web cart panel ─┐
+MCP tools ──────┼─> commerce/cart.ts, commerce/orders.ts ─> Postgres
+Genie (via MCP) ┘         └─ rules in domain/rules.ts
+```
+
+**Cart.** One per user, one restaurant per cart, 1 to 50 of a dish. Every change takes a row lock and bumps
+`carts.version`. Prices, totals and the delivery estimate are computed from the database on every read; a price
+sent by a caller is ignored. Money is whole rupees; fees and taxes are 0 because none are modelled. Replacing a
+cart from another restaurant (`replace_cart`) drops the dishes and keeps the limits stated for the order.
+
+**Delivery estimate.** Slowest preparation time in the cart (dishes cook in parallel) plus travel: straight-line
+distance at `DELIVERY_SPEED_KMPH` (22), rounded up. A user without coordinates is placed at the city centre.
+
+**Availability.** A restaurant takes orders when the dataset says `is_open`, checked at add, quantity increase,
+preview and placement. `open_hours` is shown but **not** enforced. The dataset has no per-dish availability.
+
+**Preview and placement.** `preview_order` validates the cart and stores a snapshot with cart and profile
+versions under the hash of a random ID. `place_order` runs in one transaction: lock the cart row, check owner,
+unused, unexpired, versions, restaurant, diet, allergens, caps, prices and acknowledgements, then consume,
+insert the order and its items and empty the cart. A failed check rolls back, leaving the confirmation usable.
+`orders.confirmation_hash` is also unique, so retries and simultaneous requests create one order. Repeating a
+used confirmation is refused with the ID of the order it placed.
+
+## Order lifecycle
+
+```
+PLACED ──> ACCEPTED ──> PREPARING ──> OUT_FOR_DELIVERY ──> DELIVERED
+  │            │
+  └────────────┴──> CANCELLED
+```
+
+**Simulator.** An order moves one step every `ORDER_STEP_SECONDS` (20), a demo speed unrelated to the delivery
+estimate. The status it should have is derived from the stored creation time, so no timer has to survive a
+restart. A two-second interval, and any read of the order, apply the missing steps one at a time. Each step is
+`update ... where status = <previous>`, so nothing skips or goes backwards, and `(order_id, status)` is the
+history's primary key, so no event is recorded twice.
+
+**Cancellation.** Only the owner, only in `PLACED` or `ACCEPTED`, with the same conditional update, so a
+cancellation and the simulator cannot both win. `DELIVERED` and `CANCELLED` are final. No payments or refunds
+are modelled.
+
+**Live tracking.** `GET /api/orders/:id/events` is a server-sent event stream opened with the bearer header
+after an ownership check. The server reads the database every 1.5 s and sends the order when its status changes
+(polling behind SSE, not database notifications). The stream ends at a final status, or when the token is
+logged out or expires. The client reconnects after a dropped connection and stops if the order is not found. A
+user may hold five streams per server instance. MCP clients call `track_order` instead.
+
+**History.** `order_items` stores the name and unit price paid, so catalogue changes never rewrite an order.
+Preference memory counts delivered orders only. Repeating one goes through the cart, today's prices and rules,
+and a new confirmation.
 
 ## Threat model
 
@@ -187,11 +234,6 @@ microphone or speaker voice.
 
 Known gaps: constraint parsing uses patterns, so unusual phrasing relies on the model and the saved profile;
 an external MCP client can approve on its own behalf; eval tokens are unauthenticated by requirement.
-
-## Order simulator
-
-Status is derived from `created_at`, so progress survives restarts. Each transition updates only if the
-previous status still holds, so cancellation cannot be overwritten.
 
 ## Evaluation
 
