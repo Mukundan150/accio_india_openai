@@ -1,6 +1,6 @@
 # Evaluation results
 
-- run_at: 2026-12-23T05:14:06.888Z
+- run_at: 2026-12-24T04:13:08.191Z
 - base_url: http://localhost:3000
 - provider: gemini
 - model: gemini-3.5-flash-lite
@@ -10,10 +10,10 @@
 - errored: 0
 - success_percent: 92.5
 - constraint_violations: 0
-- mean_tool_calls: 2.35
-- mean_latency_ms: 4179.18
-- input_tokens_first_turns: 366670
-- output_tokens_first_turns: 4172
+- mean_tool_calls: 1.98
+- mean_latency_ms: 7560.55
+- input_tokens_first_turns: 284086
+- output_tokens_first_turns: 3298
 - estimated_cost_usd: unavailable
 
 ## Failures
