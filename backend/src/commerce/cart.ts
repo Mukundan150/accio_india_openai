@@ -61,7 +61,12 @@ export function summarize(profile: Profile, cart: CartRow, rows: Awaited<ReturnT
     version: cart.version,
     restaurant: first ? { restaurant_id: first.restaurant_id, name: first.restaurant_name, city: first.city, is_open: first.is_open } : null,
     items,
+    // No fees or taxes are modelled; the fields say so instead of leaving a client to guess.
+    subtotal: total,
+    delivery_fee: 0,
+    taxes: 0,
     total,
+    currency: 'INR' as const,
     eta: first ? estimateEta(Math.max(...rows.map((d) => d.prep_minutes)), distanceKm(profile, first)) : null,
     constraints: {
       max_total: cart.max_total, max_eta_minutes: cart.max_eta, ...restrictions(profile, cart),

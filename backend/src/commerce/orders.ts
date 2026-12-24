@@ -39,7 +39,8 @@ export async function previewOrder(userId: string, raw: unknown = {}) {
     await q('update order_confirmations set expires_at=now() where user_id=$1 and consumed_at is null and expires_at > now()', [userId]);
     const confirmationId = secret('conf');
     const snapshot = {
-      restaurant: summary.restaurant, items: summary.items, total: summary.total, eta: summary.eta,
+      restaurant: summary.restaurant, items: summary.items, subtotal: summary.subtotal, delivery_fee: summary.delivery_fee,
+      taxes: summary.taxes, total: summary.total, currency: summary.currency, eta: summary.eta,
       address: profile.address, lat: profile.lat, lng: profile.lng,
       requires_high_value_ack: summary.total > config.highValueThreshold,
       requires_over_budget_ack: Boolean(profile.default_budget && summary.total > profile.default_budget),

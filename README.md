@@ -77,45 +77,106 @@ one order. **Latency was high** because each action makes several database round
 ## Evaluation token endpoint
 
 ```bash
-curl -X POST http://localhost:3000/api/eval/token \
+curl -X POST https://accio-india-openai.onrender.com/api/eval/token \
   -H "content-type: application/json" \
-  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+  -d '{"diet":"veg","allergens":["peanuts"],"city":"Bengaluru","budget":500}'
 ```
 
 ```json
 { "token": "tge_..." }
 ```
 
-Each call creates a new isolated user with a city-centre demo address. The token works at once on `/mcp`
-and the REST API, and expires after 60 days. Limit: 120 requests per minute per IP.
+| Field | Values |
+| --- | --- |
+| `diet` | `veg`, `jain`, `eggetarian`, `nonveg` (required) |
+| `city` | `Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Chennai`, `Pune` (required) |
+| `allergens` | any of `peanut`, `tree_nut`, `dairy`, `gluten`, `soy`, `egg`, `shellfish`; common synonyms are accepted; default none |
+| `budget` | whole rupees, 1 to 100000; optional |
+
+Anything else is refused with 400 and no token. Each call creates a new isolated user with a city-centre demo
+address, and needs no sign-in or setup. The token works at once on `/mcp` and the REST API and expires after
+60 days. Limit: 120 requests a minute and 2,000 a day per IP.
 
 ## MCP server
 
-`POST /mcp`, Streamable HTTP (stateless), header `Authorization: Bearer <token>`.
+| | |
+| --- | --- |
+| Endpoint | `https://accio-india-openai.onrender.com/mcp` |
+| Transport | Streamable HTTP, stateless (`POST` only, no session id, replies as server-sent events) |
+| Authentication | `Authorization: Bearer <token>`: an evaluation token or a signed-in account's token. No OAuth |
 
 ```bash
-claude mcp add --transport http twiggy http://localhost:3000/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http twiggy https://accio-india-openai.onrender.com/mcp --header "Authorization: Bearer <token>"
 ```
 
-MCP Inspector: `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, enter the URL and header.
+**MCP Inspector**, in the browser: run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, enter the
+endpoint, and add the `Authorization` header. From the command line:
 
-| Tool | Arguments (`?` optional) |
-| --- | --- |
-| `search_restaurants` | query? city? cuisine? restaurant_name? diet? allergens_to_exclude? min_price? max_price? min_rating? min_restaurant_rating? max_eta_minutes? min_spice_level? max_spice_level? include_closed? sort? limit? |
-| `get_menu` | restaurant_id, plus the dish filters above |
-| `add_to_cart` | dish_id, quantity?, mode? (`add`/`set`), replace_cart?, max_total?, max_eta_minutes?, allergens_to_exclude?, diet? |
-| `update_cart_item` | dish_id, quantity (0 removes) |
-| `clear_cart`, `view_cart` | none |
-| `preview_order` | max_total?, max_eta_minutes?, allergens_to_exclude?, diet? |
-| `place_order` | confirmation_id, acknowledge_high_value?, acknowledge_over_budget? |
-| `track_order` | order_id |
-| `cancel_order` | order_id, reason? |
+```bash
+npx @modelcontextprotocol/inspector --cli https://accio-india-openai.onrender.com/mcp --transport http \
+  --header "Authorization: Bearer <token>" --method tools/list
+```
 
-Full JSON Schemas: `tools/list`, or the in-app **Connect via MCP** page. Errors come back as
-`{"error":{"code","message"}}` with `isError: true`.
+`BASE_URL=<url> bash scripts/inspector-check.sh` runs the whole ordering flow with the Inspector. It creates an
+evaluation user and two simulated orders. All 15 steps behaved as expected against a local server on
+24 December 2026; it has **not** yet been run against the deployed one.
 
-An external client's `place_order` call proves it holds a fresh preview, **not** that a human approved it.
-That consent is the client's responsibility; the tool description asks for it. Genie's own app enforces it in code.
+### Tools
+
+| Tool | What it does | Arguments (`?` optional) |
+| --- | --- | --- |
+| `search_restaurants` | Restaurants and matching dishes | query? city? cuisine? restaurant_name? diet? allergens_to_exclude? min_price? max_price? min_rating? min_restaurant_rating? max_eta_minutes? min_spice_level? max_spice_level? include_closed? sort? limit? |
+| `get_menu` | Dishes of one restaurant the user may order | restaurant_id, plus the dish filters above |
+| `add_to_cart` | Add a dish, or swap one | dish_id, quantity?, mode? (`add`/`set`), replace_dish_id?, replace_cart?, max_total?, max_eta_minutes?, allergens_to_exclude?, diet? |
+| `update_cart_item` | Change a quantity (0 removes) | dish_id, quantity |
+| `clear_cart` | Empty the cart | none |
+| `view_cart` | Items, fees, total, delivery time, warnings | none |
+| `preview_order` | Price the cart, get a `confirmation_id` | max_total?, max_eta_minutes?, allergens_to_exclude?, diet? |
+| `place_order` | Place the previewed order | confirmation_id, acknowledge_high_value?, acknowledge_over_budget? |
+| `track_order` | Status and timeline | order_id |
+| `cancel_order` | Cancel while `PLACED` or `ACCEPTED` | order_id, reason? |
+
+`tools/list` gives the input and output JSON Schemas. No tool takes a user id: the token decides whose data is used.
+Money is whole rupees; delivery fee and taxes are returned as 0 because none are modelled.
+
+### Confirmation flow
+
+1. `preview_order` returns a single-use `confirmation_id`, valid 5 minutes, with the items, total, delivery time and address.
+2. The assistant shows them to the user and waits for approval.
+3. `place_order` with that id creates one order. A changed cart, profile or price, a closed restaurant, a newer
+   preview, expiry or reuse all refuse it.
+4. If the preview says `requires_high_value_ack` (above ₹2,000) or `requires_over_budget_ack` (above the saved
+   budget), ask about that separately and set `acknowledge_high_value` or `acknowledge_over_budget`.
+
+### Examples
+
+A successful call and its result (`structuredContent`, shortened):
+
+```json
+{ "name": "add_to_cart", "arguments": { "dish_id": "D0020" } }
+{ "version": 2, "items": [ { "dish_id": "D0020", "quantity": 1, "unit_price": 286, "line_total": 286 } ],
+  "subtotal": 286, "delivery_fee": 0, "taxes": 0, "total": 286, "currency": "INR", "warning": null }
+```
+
+A refused call (`isError: true`, the text content holds this):
+
+```json
+{ "name": "place_order", "arguments": {} }
+{ "error": { "code": "CONFIRMATION_REQUIRED",
+             "message": "Call preview_order first, show it to the user, then pass its confirmation_id.",
+             "recoverable": true,
+             "next_step": "Call preview_order, show the user the result, and after they approve call place_order with the new confirmation_id." } }
+```
+
+A missing or bad token gets HTTP 401. A body that is not a valid MCP message gets a JSON-RPC error.
+
+### MCP limitations
+
+- `place_order` proves the caller holds a fresh preview, **not** that a human approved it. That consent is the
+  client's responsibility; the tool descriptions ask for it. Genie's own app enforces it in code.
+- No OAuth, so a client must let you set a bearer header. No server-initiated messages or resumable streams.
+- At most 10 messages in one request, 50 kB per body, 240 requests a minute per user.
+- There is no `list_orders` tool; keep the `order_id` from `place_order`.
 
 ## Example conversation
 

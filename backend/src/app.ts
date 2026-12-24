@@ -102,7 +102,10 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
   api.get('/profile', async (req, res) => void res.json(await getProfile(req.userId)));
   api.patch('/profile', async (req, res) => void res.json(await updateProfile(req.userId, req.body)));
 
-  api.get('/restaurants', async (req, res) => void res.json(await searchRestaurants(req.userId, req.query)));
+  api.get('/restaurants', async (req, res) => {
+    const { include_closed, ...query } = req.query; // a query string carries only text
+    res.json(await searchRestaurants(req.userId, { ...query, include_closed: include_closed === 'true' }));
+  });
   api.get('/restaurants/:id/menu', async (req, res) => void res.json(await getMenu(req.userId, { ...req.query, restaurant_id: req.params.id })));
 
   api.get('/cart', async (req, res) => void res.json(await viewCart(req.userId)));
@@ -229,9 +232,18 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
     app.get('/{*path}', (_req, res) => res.sendFile(resolve(dist, 'index.html')));
   }
 
-  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
     const { code, message, status } = toAppError(error);
     if (res.headersSent) return void res.end();
+    // MCP clients expect JSON-RPC errors, also for a body that never reached the MCP transport.
+    if (req.path === '/mcp' && status < 500) {
+      const unreadable = (error as { type?: string }).type === 'entity.parse.failed';
+      return void res.status(status).json({
+        jsonrpc: '2.0', id: null,
+        error: unreadable ? { code: -32700, message: 'Parse error: the body is not valid JSON.' }
+          : { code: -32600, message: status === 413 ? 'Request body is larger than 50 kB.' : message },
+      });
+    }
     res.status(status).json({ error: { code, message } });
   });
   return app;

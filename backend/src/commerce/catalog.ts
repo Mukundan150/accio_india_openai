@@ -24,7 +24,8 @@ export const searchInput = z.object({
   cuisine: z.string().max(40).optional(),
   restaurant_name: z.string().max(80).optional(),
   min_restaurant_rating: z.coerce.number().min(0).max(5).optional(),
-  include_closed: z.coerce.boolean().optional(),
+  // Not coerced: coercion reads the string "false" as true.
+  include_closed: z.boolean().optional(),
   sort: z.enum(['rating', 'price', 'eta']).default('rating'),
   limit: z.coerce.number().int().min(1).max(20).default(5),
 });

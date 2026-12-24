@@ -24,6 +24,7 @@ flowchart TD
 | `commerce/orders.ts` | Preview, placement, tracking, simulator, cancellation |
 | `commerce/preferences.ts` | Preference memory and suggestions |
 | `mcp/server.ts` | Tool definitions and HTTP transport |
+| `mcp/schemas.ts`, `mcp/errors.ts` | Output schemas; recovery advice for errors |
 | `agent/agent.ts`, `agent/llm.ts` | Orchestration and model providers |
 | `agent/intents.ts` | Requests read by code, and checks on what the model says |
 | `app.ts` | HTTP routes, SSE, rate limits, errors |
@@ -58,6 +59,29 @@ table owner and filters by user ID in every query; Supabase's public REST API ge
 All clients use opaque bearer tokens, stored as SHA-256 hashes. Supabase Auth, when configured, verifies
 passwords; the app then issues its own token, so web, eval and MCP share one verification path.
 `/mcp` is stateless: each POST builds a server bound to the authenticated user. No tool accepts a user ID.
+
+## MCP server
+
+A request passes these steps in order: failed-sign-in limit, 50 kB body limit, `requireAuth`, per-user rate and
+batch limits, then a new `McpServer` for that user and a `StreamableHTTPServerTransport` with no session id.
+Nothing is kept between requests, so there is no session to steal and a restart loses nothing. External clients
+and Genie's own agent use this same endpoint.
+
+| Concern | Where |
+| --- | --- |
+| Tool names, descriptions, annotations | `mcp/server.ts` |
+| Input schemas | the zod schemas the services parse with, in `commerce/` (also used by REST) |
+| Output schemas | `mcp/schemas.ts`; clients validate results against them |
+| Diet, allergy, budget, stock and ownership rules | `commerce/` and `domain/rules.ts`, shared by web, chat and MCP |
+| Errors | `toAppError` hides internals; `mcp/errors.ts` adds `recoverable` and `next_step` |
+
+A tool call validates its arguments, runs the shared service with the token's user id, and returns the result as
+`structuredContent` and as text. A rule that refuses comes back as a tool result with `isError`, so the assistant
+can read it; a bad token or unreadable body fails at the HTTP level (401, or a JSON-RPC error).
+
+The confirmation lives in the database (hashed id, user, cart and profile versions, price snapshot, expiry, used
+time), not in an MCP session, so the flow works with any client. Placement locks the cart and marks the
+confirmation used in the same transaction as the order, so simultaneous retries create one order.
 
 ## Agent turn
 
