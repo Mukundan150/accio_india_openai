@@ -1,9 +1,9 @@
 # Evaluation notes (24 December 2026)
 
 Numbers are in `eval-results.md` and `eval-results.json`, produced by `npm run eval` against a local server
-(embedded Postgres, `gemini-3.5-flash-lite`, free tier, 12 s between intents).
+(embedded Postgres, `gemini-3.5-flash-lite`, free tier, 9 to 12 s between intents).
 
-## The three failures are gaps in the dataset
+## Three failures are gaps in the dataset
 
 Checked directly against `dataset/`, counting open restaurants in the user's city:
 
@@ -38,6 +38,12 @@ The first run scored 37/40 with a different failing set. #1 reported no match al
 (it previewed that dish on two reruns). #29 "passed" by previewing Butter Chicken when chicken biryani was asked
 for. A general rule was added: never put a different dish in the cart when the requested one is not found.
 The rerun scored 37/40 with only the three dataset gaps above. This is a prompt rule, not a code guarantee.
+
+## Latest run, after the voice-ordering fixes
+
+This is the run in `eval-results.*`: 36/40 (90%) with zero constraint violations. The failures are the three
+dataset gaps above and #1, where the model listed suitable dishes instead of building the cart. #1 then previewed
+a ₹272 order on three out of three repeats, so it is model variation. The published score is left as run.
 
 ## Limits of these numbers
 

@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startServer } from './helpers.js';
 import type { LlmProvider, ToolCall, ToolSpec } from '../backend/src/agent/llm.js';
+import { correctTotals, namesSomethingElse } from '../backend/src/agent/agent.js';
 
 let script: (ToolCall[] | string)[] = [];
 let offered: ToolSpec[] = [];
@@ -147,6 +148,51 @@ describe('agent orchestration', () => {
     expect(ask.find('preview')).toBeUndefined();
     const done = await s.chat(token, 'yes', ask.conversation);
     expect(done.find('preview').items.map((i: any) => i.dish_id)).toEqual([dishId]);
+  });
+
+  it('replaces a stale total the model typed with the live cart total', async () => {
+    const token = await s.evalToken({ diet: 'nonveg' });
+    script = [use('add_to_cart', { dish_id: 'D0001' }), use('view_cart'), 'Total: ₹286 ₹272. Shall I confirm this order?'];
+    const r = await s.chat(token, 'what is in my cart now');
+    expect(r.find('replace').text).toBe('Total: ₹343. Shall I confirm this order?');
+    const saved = await s.call('GET', `/api/conversations/${r.conversation}`, token);
+    expect(saved.body.at(-1).content).toBe('Total: ₹343. Shall I confirm this order?');
+  });
+
+  it('corrects stated totals in every wording and leaves other prices alone', () => {
+    for (const [from, to] of [
+      ['**Total:** ₹286', '**Total:** ₹272'], ['Your total is ~~₹286~~ ₹272.', 'Your total is ₹272.'],
+      ['कुल: ₹286', 'कुल: ₹272'], ['Total ₹1,286 hai', 'Total ₹272 hai'], ['Total amount: ₹286 → ₹272', 'Total amount: ₹272'],
+      ['Masala Dosa ₹286 or Idli ₹120', 'Masala Dosa ₹286 or Idli ₹120'],
+    ]) expect(correctTotals(from, 272)).toBe(to);
+  });
+
+  it('will not remove a different dish from the one the user named', async () => {
+    const token = await s.evalToken({ diet: 'nonveg' });
+    script = [use('add_to_cart', { dish_id: 'D0001' }), 'Added.'];
+    const first = await s.chat(token, 'add a masala dosa');
+    script = [use('update_cart_item', { dish_id: 'D0001', quantity: 0 }), 'There is no paneer in your cart.'];
+    const second = await s.chat(token, 'Paneer hata do', first.conversation);
+    expect(second.find('tool_result')).toBeUndefined();
+    expect((await s.call('GET', '/api/cart', token)).body.items).toHaveLength(1);
+    const menu = new Set(['paneer', 'masala', 'dosa', 'kadai']);
+    expect(namesSomethingElse('remove the dosa', ['Mysore Masala Dosa'], menu)).toBe(false);
+    expect(namesSomethingElse('empty my cart', ['Mysore Masala Dosa'], menu)).toBe(false);
+    expect(namesSomethingElse('Paneer hata do', ['Kadai Paneer (Regular)'], menu)).toBe(false);
+  });
+
+  it('shows the cart again when "yes, order it" arrives after the approval lapsed', async () => {
+    const token = await s.evalToken({ diet: 'nonveg' });
+    script = [use('add_to_cart', { dish_id: 'D0001' }), use('preview_order')];
+    const first = await s.chat(token, 'order a masala dosa');
+    script = ['Nothing ordered yet.'];
+    await s.chat(token, 'where is my order?', first.conversation);
+    const again = await s.chat(token, 'Haan, order kar do', first.conversation);
+    expect(again.find('order')).toBeUndefined();
+    expect(again.find('preview').total).toBe(343);
+    expect(await orders(token)).toHaveLength(0);
+    const yes = await s.chat(token, 'haan', first.conversation);
+    expect(yes.find('order').status).toBe('PLACED');
   });
 
   it('keeps conversations private', async () => {

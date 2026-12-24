@@ -12,6 +12,7 @@ import { db } from '../database/db.js';
 import { getProfile, type Profile } from '../auth/auth.js';
 import { AppError, isApproval, parseConstraints, strictestDiet, type ChatConstraints } from '../domain/rules.js';
 import { getPreferences, mealPeriod } from '../commerce/preferences.js';
+import { viewCart } from '../commerce/cart.js';
 import { simplifySchema, type LlmProvider, type Msg, type ToolSpec } from './llm.js';
 
 const MAX_STEPS = 8;
@@ -99,6 +100,29 @@ const SAY = {
   },
 };
 
+const AMOUNT = String.raw`(?:~~)?₹\s?\d[\d,]*(?:\.\d+)?(?:~~)?`;
+const STATED_TOTAL = new RegExp(String.raw`(total|कुल|टोटल)((?:\s|:|=|-|\*|is\b|hai\b|है|amount\b)*)${AMOUNT}(?:\s*(?:→|->)?\s*${AMOUNT})*`, 'gi');
+
+/** Puts the live cart total wherever a reply states a total, including a stale one followed by a new one. */
+export const correctTotals = (text: string, total: number) => text.replace(STATED_TOTAL, `$1$2₹${total}`);
+
+const words = (text: string) => text.toLowerCase().match(/[a-z]{3,}/g) ?? [];
+const NOT_A_DISH = new Set(['regular', 'large', 'special', 'combo', 'coastal', 'style', 'and']);
+
+const PLAIN_REMOVAL = /\b(remove|delete|drop|hata|hatao|hata ?do|nikal|nikalo)\b|हटा|निकाल/i;
+/** Wording where the dish named may be the new one, or where the whole cart is meant. */
+const SWAP_OR_ALL = /\b(replace|instead|swap|change|badal|jagah|everything|all|cart|sab)\b|बदल|सब/i;
+
+/**
+ * True when the message names food that the items about to go are not: "remove the paneer" must never
+ * remove a dosa. A message naming no food ("remove it", "empty the cart") is left to the other checks.
+ */
+export function namesSomethingElse(message: string, going: string[], menu: Set<string>) {
+  if (!PLAIN_REMOVAL.test(message) || SWAP_OR_ALL.test(message)) return false;
+  const named = words(message).filter((w) => menu.has(w) && !NOT_A_DISH.has(w));
+  return named.length > 0 && !going.every((item) => words(item).some((w) => named.includes(w)));
+}
+
 /** The message's language wins; the saved preference applies when the message looks like plain English. */
 export function replyLanguage(message: string, preferred: Profile['language']) {
   const detected = language(message);
@@ -123,6 +147,7 @@ Rules:
 - After preview_order the app itself shows the items, total and ETA and asks the user to confirm. You cannot place orders.
 - Never add up or restate a total from memory. Prices and totals come only from the latest tool result.
 - Never remove or replace cart items unless the user asked for that. If it is needed, ask them first.
+- Remove only the items the user named. If a named item is not in the cart, say so and change nothing.
 - If the dish the user asked for is not in the results, never put a different dish in the cart. Say it is not available, offer alternatives and ask.
 - If nothing matches the diet, allergies, budget or time, say so plainly and offer a real alternative from the search results. Never invent dishes, prices or restaurants.
 - Never suggest relaxing an allergy or diet restriction.
@@ -191,6 +216,23 @@ export async function chat(req: ChatRequest) {
     preview.restaurant.name, preview.items.map((i: any) => `- ${i.quantity} × ${i.name}: ₹${i.line_total}`).join('\n'),
     preview.total, preview.eta.eta_minutes));
 
+  /** Is the model about to remove something other than what the user named? */
+  const wrongTarget = async (name: string, args: any) => {
+    const items = await db.query<{ dish_id: string; name: string }>(
+      'select c.dish_id, d.name from cart_items c join dishes d on d.id=c.dish_id where c.user_id=$1', [userId]);
+    const going = name === 'update_cart_item' ? items.filter((i) => i.dish_id === args.dish_id) : items;
+    const menu = new Set((await db.query<{ name: string }>('select distinct name from dishes')).flatMap((d) => words(d.name)));
+    return namesSomethingElse(message, going.map((i) => i.name), menu);
+  };
+
+  /** A fresh preview of the cart as it is, asking for approval again. Places nothing. */
+  const previewCart = async () => {
+    const previewed = await callTool('preview_order', constrainArgs('preview_order', {}, state.constraints));
+    if (!previewed.ok) return say(`${previewed.result.error.message} (${previewed.result.error.code})`);
+    holdPreview(previewed.result);
+    summarise(previewed.result);
+  };
+
   const addDish = async (dishId: string, replace: boolean) => {
     const added = await callTool('add_to_cart', constrainArgs('add_to_cart', { dish_id: dishId, replace_cart: replace }, state.constraints));
     emit('cart_changed', {});
@@ -200,10 +242,7 @@ export async function chat(req: ChatRequest) {
       state.replace = { dishId };
       return say(SAY.replace[language(message)](current.name));
     }
-    const previewed = await callTool('preview_order', constrainArgs('preview_order', {}, state.constraints));
-    if (!previewed.ok) return say(`${previewed.result.error.message} (${previewed.result.error.code})`);
-    holdPreview(previewed.result);
-    summarise(previewed.result);
+    await previewCart();
   };
 
   try {
@@ -241,6 +280,10 @@ export async function chat(req: ChatRequest) {
         }
       }
       state.history.push({ role: 'user', text: message }, { role: 'assistant', text: reply });
+    } else if (!asked && isApproval(message) && /\b(order|confirm|place)\b|ऑर्डर/i.test(message) && (await cartHasItems())) {
+      // "Yes, order it" after the earlier approval lapsed: show the cart again and ask once more.
+      await previewCart();
+      state.history.push({ role: 'user', text: message }, { role: 'assistant', text: reply });
     } else {
       // Any other message withdraws the pending approval, so a later "yes" cannot hit a stale preview.
       state.pending = null;
@@ -256,6 +299,7 @@ export async function chat(req: ChatRequest) {
       state.history.push({ role: 'user', text: message });
 
       let finished = false;
+      const used = new Set<string>();
       for (let step = 0; step < MAX_STEPS && !finished; step++) {
         req.signal?.throwIfAborted();
         // The last step gets no tools, so the user always receives an answer.
@@ -267,12 +311,13 @@ export async function chat(req: ChatRequest) {
 
         const results = [];
         for (const call of turn.toolCalls) {
+          used.add(call.name);
           let output: unknown;
           if (call.name === 'place_order') {
             output = { error: { code: 'CONFIRMATION_REQUIRED', message: 'Only the user can approve. Ask them to confirm the preview.' } };
           } else if (call.name === 'cancel_order' && !/cancel|radd|mat bhejo|रद्द/i.test(message)) {
             output = { error: { code: 'CONFIRMATION_REQUIRED', message: 'The user did not ask to cancel.' } };
-          } else if (removes(call.name, call.args) && !agreed && !asksRemoval(message) && (await cartHasItems())) {
+          } else if (removes(call.name, call.args) && !agreed && (await cartHasItems()) && (!asksRemoval(message) || (await wrongTarget(call.name, call.args)))) {
             state.replace = {};
             output = { error: { code: 'CONFIRMATION_REQUIRED', message: 'This removes items the user did not ask to remove. Ask them first.' } };
           } else {
@@ -297,6 +342,19 @@ export async function chat(req: ChatRequest) {
         }
       }
       if (!finished) say('I could not finish that in a reasonable number of steps. Please try a simpler request.');
+
+      // Without a fresh preview the model may have typed a total itself. Order totals are left alone.
+      const aboutCart = ['view_cart', 'add_to_cart', 'update_cart_item', 'clear_cart'].some((n) => used.has(n)) || /confirm/i.test(reply);
+      if (!meta.preview && aboutCart && !used.has('track_order') && !used.has('cancel_order')) {
+        const cart = await viewCart(userId);
+        const corrected = cart.items.length ? correctTotals(reply, cart.total) : reply;
+        if (corrected !== reply) {
+          reply = corrected;
+          const last = state.history.at(-1);
+          if (last?.role === 'assistant') Object.assign(last, { text: corrected, raw: undefined });
+          emit('replace', { text: corrected });
+        }
+      }
     }
   } finally {
     await mcp.close().catch(() => {});

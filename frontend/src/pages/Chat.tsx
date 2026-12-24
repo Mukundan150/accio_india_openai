@@ -97,6 +97,7 @@ export default function Chat() {
           navigate(`/chat/${data.id}`, { replace: true, state: { fresh: seenFresh.current } });
           window.dispatchEvent(new Event('conversations-changed'));
         } else if (event === 'delta') { reply.content += data.text; reply.running = undefined; }
+        else if (event === 'replace') reply.content = data.text;
         else if (event === 'tool_start') reply.running = LABELS[data.name] ?? data.name;
         else if (event === 'tool_result') { reply.meta!.trace = [...reply.meta!.trace!, data]; reply.running = 'Thinking'; }
         else if (event === 'preview') reply.meta!.preview = data;

@@ -10,7 +10,9 @@ const PROBLEMS: Record<string, string> = {
   'no-speech': 'No speech was heard. Try again or type instead.',
   network: 'Voice recognition needs a network connection. Type instead.',
   'audio-capture': 'No microphone was found.',
+  'service-not-allowed': 'This browser does not offer speech recognition here. Try Chrome or Edge, or type instead.',
 };
+const BLOCKED_OUTSIDE = 'This site may use the microphone, but speech input was still refused. Check your system microphone settings, restart the browser, or type instead.';
 
 /** The transcript only fills the text box; the user checks it and presses send. */
 export function listen(lang: string, onText: (text: string) => void, onEnd: (problem?: string) => void) {
@@ -18,7 +20,13 @@ export function listen(lang: string, onText: (text: string) => void, onEnd: (pro
   recognition.lang = lang;
   recognition.interimResults = true;
   recognition.onresult = (e: any) => onText([...e.results].map((r: any) => r[0].transcript).join(''));
-  recognition.onerror = (e: any) => e.error !== 'aborted' && onEnd(PROBLEMS[e.error] ?? `Voice input failed: ${e.error}`);
+  recognition.onerror = async (e: any) => {
+    if (e.error === 'aborted') return;
+    // Chrome can report "not allowed" although the site has permission; then the block is outside the page.
+    const permitted = e.error === 'not-allowed'
+      && await navigator.permissions?.query({ name: 'microphone' as PermissionName }).then((p) => p.state === 'granted', () => false);
+    onEnd(permitted ? BLOCKED_OUTSIDE : PROBLEMS[e.error] ?? `Voice input failed: ${e.error}`);
+  };
   recognition.onend = () => onEnd();
   recognition.start();
   return { stop: () => recognition.stop(), cancel: () => recognition.abort() };

@@ -142,18 +142,19 @@ Cancellation is allowed in `PLACED` and `ACCEPTED`.
 
 ## Evaluation results
 
-Run on 23 December 2026, locally, `gemini-3.5-flash-lite` (free tier):
+Run on 24 December 2026, locally, `gemini-3.5-flash-lite` (free tier):
 
 | Measure | Result |
 | --- | --- |
 | Intents run | 40 |
-| Passed | 37 (92.5%) |
+| Passed | 36 (90%) |
 | Constraint violations (diet, allergen, cap, premature order) | 0 |
-| Mean tool calls | 2.35 |
-| Mean latency | 4.2 s |
+| Mean tool calls | 1.75 |
+| Mean latency | 6.0 s |
 | Cost | not computed |
 
-The three failures ask for dishes that do not exist in that city. Method, earlier failures and limits:
+Three failures ask for dishes that do not exist in that city; in the fourth the model listed dishes instead of
+building the cart. Method, earlier failures and limits:
 [docs/eval-notes.md](docs/eval-notes.md). The free tier allows 15 model requests a minute; one chat turn
 can use several, so heavy use will be delayed or refused.
 
