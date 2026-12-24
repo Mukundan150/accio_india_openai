@@ -37,7 +37,7 @@ describe('ETA', () => {
 describe('reading constraints from chat', () => {
   it('handles the sample request', () => {
     expect(parseConstraints('order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian'))
-      .toEqual({ max_total: 300, max_eta: 30, allergens: ['peanut'], diet: 'veg' });
+      .toEqual({ max_total: 300, max_eta: 30, allergens: ['peanut'], diet: 'veg', spice: 'spicy' });
   });
   it('handles Hinglish and other phrasings', () => {
     expect(parseConstraints('Mujhe 300 rupees ke andar kuch spicy veg chahiye').max_total).toBe(300);

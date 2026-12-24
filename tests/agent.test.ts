@@ -110,7 +110,7 @@ describe('agent orchestration', () => {
     const first = await s.chat(token, 'order a dosa');
     expect(first.text).toContain('Total: ₹343');
     // The model tries to reuse the old price; its sentence is never shown.
-    script = [use('clear_cart'), use('add_to_cart', { dish_id: 'D0002' }), use('preview_order'), 'Total: ₹343 ₹286. Confirm?'];
+    script = [use('add_to_cart', { dish_id: 'D0002', replace_dish_id: 'D0001' }), use('preview_order'), 'Total: ₹343 ₹286. Confirm?'];
     const second = await s.chat(token, 'replace it with the chettinad chicken', first.conversation);
     expect(second.find('preview').total).toBe(286);
     expect(second.text).toContain('Total: ₹286');
@@ -153,7 +153,7 @@ describe('agent orchestration', () => {
   it('replaces a stale total the model typed with the live cart total', async () => {
     const token = await s.evalToken({ diet: 'nonveg' });
     script = [use('add_to_cart', { dish_id: 'D0001' }), use('view_cart'), 'Total: ₹286 ₹272. Shall I confirm this order?'];
-    const r = await s.chat(token, 'what is in my cart now');
+    const r = await s.chat(token, 'add a dosa');
     expect(r.find('replace').text).toBe('Total: ₹343. Shall I confirm this order?');
     const saved = await s.call('GET', `/api/conversations/${r.conversation}`, token);
     expect(saved.body.at(-1).content).toBe('Total: ₹343. Shall I confirm this order?');

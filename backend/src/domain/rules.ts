@@ -34,6 +34,8 @@ const SYNONYMS: Record<string, Allergen[]> = {
   shellfish: ['shellfish'], prawn: ['shellfish'], prawns: ['shellfish'], shrimp: ['shellfish'], crab: ['shellfish'], jhinga: ['shellfish'],
 };
 
+export const isKnownAllergen = (name: string) => name.trim().toLowerCase() in SYNONYMS;
+
 /** Unknown names are rejected rather than ignored: dropping an allergy silently is unsafe. */
 export function normalizeAllergens(input: readonly string[] = []): Allergen[] {
   const out = new Set<Allergen>();
@@ -41,7 +43,10 @@ export function normalizeAllergens(input: readonly string[] = []): Allergen[] {
     const key = raw.trim().toLowerCase();
     if (!key) continue;
     const match = SYNONYMS[key];
-    if (!match) throw new AppError('VALIDATION_ERROR', `Unknown allergen "${raw}". Supported: ${ALLERGENS.join(', ')}.`);
+    if (!match) {
+      throw new AppError('VALIDATION_ERROR',
+        `Unknown allergen "${raw}": the menu data does not record it, so no dish can be checked for it. Recorded allergens: ${ALLERGENS.join(', ')}.`);
+    }
     match.forEach((a) => out.add(a));
   }
   return [...out];
@@ -95,6 +100,8 @@ export interface ChatConstraints {
   max_eta?: number;
   allergens: Allergen[];
   diet?: Diet;
+  /** A preference, not a hard limit: it steers searches. */
+  spice?: 'mild' | 'spicy';
 }
 
 /**
@@ -109,10 +116,15 @@ export function parseConstraints(text: string): ChatConstraints {
     t.match(/(?:under|below|within|less than|max(?:imum)?|budget(?: of| is)?|upto|up to|not more than)\s*(?:₹|rs\.?|inr)\s*(\d{2,6})/) ??
     t.match(/(?:under|below|less than|budget(?: of| is)?|upto|up to|not more than)\s*(\d{2,6})(?!\d|\s*(?:min|km))/) ??
     t.match(/(?:₹|rs\.?\s?|inr\s?)?(\d{2,6})\s*(?:rupees|rs|rupaye|रुपये)?\s*(?:ke andar|ke under|se kam|tak|के अंदर|से कम)/);
-  if (money) out.max_total = Number(money[1]);
+  const ceiling = money ?? t.match(/(\d{2,6})\s*(?:rupees|rs)?\s*se (?:zyada|jyada) (?:nahi|nahin|mat)/);
+  if (ceiling) out.max_total = Number(ceiling[1]);
 
   const time = t.match(/(\d{1,3})\s*(?:min(?:ute)?s?|मिनट)/);
   if (time) out.max_eta = Number(time[1]);
+  else if (/half an hour|aadh[ae] ghant/.test(t)) out.max_eta = 30;
+
+  if (/\b(?:(?:less|not|no)(?: too| so| very)? spicy|mild|kam (?:teekha|tikha|spicy|mirch)|(?:teekha|tikha|spicy) (?:nahi|nahin|kam))\b|कम तीखा/.test(t)) out.spice = 'mild';
+  else if (/\b(?:spicy|teekha|tikha|chatpata)\b|तीखा/.test(t)) out.spice = 'spicy';
 
   const words = Object.keys(SYNONYMS).sort((a, b) => b.length - a.length).join('|');
   const patterns = [
@@ -127,10 +139,13 @@ export function parseConstraints(text: string): ChatConstraints {
     }
   }
 
-  if (/\bjain\b/.test(t)) out.diet = 'jain';
-  else if (/\beggetarian\b/.test(t)) out.diet = 'eggetarian';
+  // "Swap the rice for a vegetarian option" is about one dish, not about the person.
+  const about = t.replace(/\bwith (?:a |an |some )?(?:veg|vegetarian) (?:option|dish|one|alternative|item)\b/g, ' ');
+  if (/\bjain\b/.test(about)) out.diet = 'jain';
+  else if (/\beggetarian\b/.test(about)) out.diet = 'eggetarian';
   // A bare "veg" is not enough: "veg biryani and a chicken roll" must not restrict the whole order.
-  else if (/\b(vegetarian|shakahari|pure veg|veg only|only veg|veg chahiye|(?:i am|i'm|im) veg)\b/.test(t)) out.diet = 'veg';
+  // "non veg" and "non-vegetarian" must never read as vegetarian.
+  else if (/(?<!non[\s-]?)\b(vegetarian|shakahari|pure veg|veg only|only veg|veg chahiye|(?:i am|i'm|im) veg)\b/.test(about)) out.diet = 'veg';
   return out;
 }
 
@@ -145,5 +160,7 @@ export function isApproval(text: string): boolean {
       'haan han ha ji haanji theek thik hai kar karo kardo do dijiye kijiye de abhi हाँ हां जी ठीक है कर दो ऑर्डर करो').split(' '),
   );
   const starters = /\b(yes|yeah|yep|ok|okay|sure|confirm|confirmed|place|proceed|go ahead|haan|han|ha|haanji|theek|thik|kardo|kar do)\b|हाँ|हां|ठीक|कर दो/;
+  // "do kar do" and "2 kar do" ask for two of something. They are not a yes.
+  if (/(?:^| )(?:ek|do|teen|char|chaar|paanch|panch|chhe|che|saat|aath|nau|das|\d+)(?: plates?)? (?:kar ?do|kardo|karo|kar dijiye|kar dena)\b/.test(t)) return false;
   return t.length > 0 && starters.test(t) && t.split(' ').every((w) => words.has(w) || /^\d+$/.test(w));
 }

@@ -11,7 +11,7 @@ import {
 } from './auth/auth.js';
 import { DAY, QUARTER_HOUR, byEmail, byUser, clientIp, concurrencyLimit, limit } from './security/limits.js';
 import { getMenu, searchRestaurants } from './commerce/catalog.js';
-import { addToCart, clearCart, updateCartItem, viewCart } from './commerce/cart.js';
+import { addToCart, clearAllergyRestrictions, clearCart, updateCartItem, viewCart } from './commerce/cart.js';
 import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder } from './commerce/orders.js';
 import { getPreferences, getSuggestions, resetPreferences } from './commerce/preferences.js';
 import { handleMcp, TOOLS } from './mcp/server.js';
@@ -111,6 +111,7 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
     void res.json(await updateCartItem(req.userId, { quantity: req.body?.quantity, dish_id: req.params.id })));
   api.delete('/cart/items/:id', async (req, res) => void res.json(await updateCartItem(req.userId, { dish_id: req.params.id, quantity: 0 })));
   api.delete('/cart', async (req, res) => void res.json(await clearCart(req.userId)));
+  api.delete('/cart/allergy-restrictions', async (req, res) => void res.json(await clearAllergyRestrictions(req.userId, req.body)));
 
   api.post('/orders/preview', async (req, res) => void res.json(await previewOrder(req.userId, req.body ?? {})));
   api.post('/orders/place', async (req, res) => void res.status(201).json(await placeOrder(req.userId, req.body)));

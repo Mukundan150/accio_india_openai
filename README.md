@@ -43,7 +43,8 @@ For development with reload: `npm run dev` (web on http://localhost:5173).
 | `npm run seed` | Upsert the 120 restaurants and 3,000 dishes (safe to repeat; stop the server first if using PGlite) |
 | `npm test` | Unit, API, MCP and agent-orchestration tests |
 | `npm run mcp:test` | Real MCP client against a running server (`BASE_URL` to change) |
-| `npm run eval` | Agent evaluation against a running server with an AI key |
+| `npm run eval` | The 40 sample intents against a running server with an AI key |
+| `npm run scenarios` | Multi-turn, Hinglish and safety conversations, scored on cart and order state |
 
 ## Environment variables
 
@@ -137,6 +138,13 @@ Illustrative of the designed flow, not a recorded model run:
 - **Totals:** the order summary in chat is written by the server from the preview, never by the model.
 - **Removing items:** the model cannot empty, remove or replace cart items unless the message asks for it or
   the user approves. A newer preview voids earlier ones.
+- **Browsing:** a request to see or suggest dishes cannot change the cart. It is detected by wording, so unusual
+  phrasing relies on the model.
+- **Tracking:** "Where is my order?" is answered from the order table through `track_order`, not by the model.
+- **Swaps:** one all-or-nothing change (`add_to_cart` with `replace_dish_id`); a refused replacement leaves the cart as it was.
+- **False claims:** a reply that says an order was placed when none was, or quotes an unknown order ID, is replaced.
+- **Other allergies:** the data records seven allergens. A declared allergy outside them blocks adding and ordering
+  in chat, web and MCP, because no dish can be checked for it. Only the user can lift it, in the cart panel.
 - **One city and one restaurant per cart.**
 - **ETA:** slowest dish's preparation time + Haversine distance at 22 km/h.
 

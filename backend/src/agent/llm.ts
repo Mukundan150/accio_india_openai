@@ -7,6 +7,8 @@ export type Msg =
   | { role: 'tool'; results: { id: string; name: string; result: unknown }[] };
 
 export interface Turn {
+  /** The provider stopped early (length, safety, malformed call or a dropped stream). */
+  incomplete?: boolean;
   text: string;
   toolCalls: ToolCall[];
   raw?: { provider: string; parts: unknown[] };
@@ -96,6 +98,7 @@ function gemini(apiKey: string, model: string): LlmProvider {
         signal,
       );
       const parts: any[] = [];
+      let finish = '';
       let usage: Turn['usage'] = null;
       let buffer = '';
       const decoder = new TextDecoder();
@@ -110,11 +113,14 @@ function gemini(apiKey: string, model: string): LlmProvider {
             parts.push(part);
             if (part.text && !part.thought) onText(part.text);
           }
+          finish = data.candidates?.[0]?.finishReason ?? finish;
           const u = data.usageMetadata;
           if (u) usage = { input: u.promptTokenCount ?? 0, output: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0) };
         }
       }
+      if (finish !== 'STOP') console.warn('LLM turn ended with', finish || 'no finish reason');
       return {
+        incomplete: finish !== 'STOP',
         text: parts.filter((p) => p.text && !p.thought).map((p) => p.text).join(''),
         toolCalls: parts.filter((p) => p.functionCall).map((p, i) => ({
           id: p.functionCall.id ?? `call_${Date.now()}_${i}`, name: p.functionCall.name, args: p.functionCall.args ?? {},
@@ -151,7 +157,9 @@ function openAiCompatible(name: string, baseUrl: string, apiKey: string, model: 
       const data: any = await response.json();
       const message = data.choices?.[0]?.message ?? {};
       if (message.content) onText(message.content);
+      const finish = data.choices?.[0]?.finish_reason;
       return {
+        incomplete: !['stop', 'tool_calls'].includes(finish),
         text: message.content ?? '',
         toolCalls: (message.tool_calls ?? []).map((c: any) => {
           let args = {};

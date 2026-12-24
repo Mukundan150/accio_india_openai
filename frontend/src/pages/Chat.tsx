@@ -120,7 +120,7 @@ export default function Chat() {
         else if (event === 'order') { reply.meta!.order = data; cartChanged(); }
         else if (event === 'cart_changed') cartChanged();
         else if (event === 'error') setError(data.message);
-        else if (event === 'done' && autoSpeak && canSpeak) speak(reply.content);
+        else if (event === 'done' && autoSpeak && canSpeak && !voice.current) speak(reply.content);
         update();
       }, controller.signal, { message: text, conversation_id: conversation.current ?? undefined, dish_id: dishId });
     } catch (e) {
@@ -139,6 +139,8 @@ export default function Chat() {
       localStorage.setItem('voiceConsent', '1');
     }
     beforeVoice.current = input;
+    // A reply being read aloud must not be picked up by the microphone.
+    if (canSpeak) { speechSynthesis.cancel(); setSpeaking(null); }
     setError('');
     setListening(true);
     voice.current = listen(speechLang(profile?.language ?? 'en'), setInput, (problem) => {

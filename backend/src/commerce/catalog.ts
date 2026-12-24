@@ -46,17 +46,27 @@ export const DISH_SELECT = `select d.*, r.name as restaurant_name, r.city, r.cui
 
 const singular = (word: string) => (word.length > 3 && word.endsWith('s') ? word.slice(0, -1) : word);
 
+/** Words about taste or food in general. No dish name contains them, so matching on them finds nothing. */
+const TASTE: Record<string, 'spicy' | 'mild' | null> = {
+  spicy: 'spicy', teekha: 'spicy', tikha: 'spicy', chatpata: 'spicy', mild: 'mild', food: null, dish: null, something: null,
+};
+
 export function dishFilter(profile: Profile, f: Filters) {
   const diet = strictestDiet(profile.diet, f.diet);
   const excluded = [...new Set([...profile.allergens, ...normalizeAllergens(f.allergens_to_exclude)])];
-  const tokens = (f.query ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(singular);
+  const words = (f.query ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(singular);
+  const tokens = words.filter((w) => !(w in TASTE));
+  // A taste word becomes a spice level, unless one was given.
+  const taste = f.min_spice_level === undefined && f.max_spice_level === undefined ? words.map((w) => TASTE[w]).find(Boolean) : undefined;
+  const minSpice = f.min_spice_level ?? (taste === 'spicy' ? 3 : undefined);
+  const maxSpice = f.max_spice_level ?? (taste === 'mild' ? 2 : undefined);
   return (d: DishRow) => {
     if (!dietAllows(diet, d) || conflictingAllergens(d, excluded).length) return false;
     if (f.min_price !== undefined && d.price < f.min_price) return false;
     if (f.max_price !== undefined && d.price > f.max_price) return false;
     if (f.min_rating !== undefined && d.rating < f.min_rating) return false;
-    if (f.min_spice_level !== undefined && d.spice_level < f.min_spice_level) return false;
-    if (f.max_spice_level !== undefined && d.spice_level > f.max_spice_level) return false;
+    if (minSpice !== undefined && d.spice_level < minSpice) return false;
+    if (maxSpice !== undefined && d.spice_level > maxSpice) return false;
     if (f.max_eta_minutes !== undefined && estimateEta(d.prep_minutes, distanceKm(profile, d)).eta_minutes > f.max_eta_minutes) return false;
     const text = `${d.name} ${d.restaurant_name} ${d.cuisine}`.toLowerCase();
     return tokens.every((t) => text.includes(t));
@@ -81,7 +91,10 @@ const publicRestaurant = (profile: Profile, d: DishRow) => ({
  * retrying. The closest dishes drop price and time limits only; diet and allergens always apply.
  */
 function noMatchHelp(profile: Profile, f: z.infer<typeof searchInput>, rows: DishRow[]) {
-  const relaxed = dishFilter(profile, { ...f, min_price: undefined, max_price: undefined, max_eta_minutes: undefined });
+  // Spice is a preference, so it gives way here too. Diet and allergens never do.
+  const relaxed = dishFilter(profile, {
+    ...f, query: f.query?.replace(/\b(spicy|teekha|tikha|chatpata|mild)\b/gi, ' '), min_price: undefined, max_price: undefined, max_eta_minutes: undefined, min_spice_level: undefined, max_spice_level: undefined,
+  });
   const closest = rows
     .filter((d) => d.is_open && (!f.cuisine || d.cuisine.toLowerCase() === f.cuisine.toLowerCase()) && relaxed(d))
     .sort((a, b) => a.price - b.price)
@@ -89,7 +102,7 @@ function noMatchHelp(profile: Profile, f: z.infer<typeof searchInput>, rows: Dis
     .map((d) => ({ ...publicDish(profile, d), restaurant_name: d.restaurant_name }));
   return {
     note: 'No dish matches all filters, including the diet and allergies. Restaurants of this kind may still exist, so say that no suitable dish was found. ' +
-      (closest.length ? 'closest_over_limits lists safe dishes that exceed the price or time limit.' : 'Nothing safe matches even without price or time limits.'),
+      (closest.length ? 'closest_over_limits lists safe dishes that miss the price, time or spice level asked for. Show them and say which limit they miss.' : 'Nothing safe matches even without price, time or spice limits.'),
     closest_over_limits: closest,
   };
 }

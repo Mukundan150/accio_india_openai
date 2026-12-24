@@ -41,7 +41,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'add_to_cart',
-    description: 'Add a dish by id (D0001 to D3000). Rejects closed restaurants, diet or allergen conflicts and over-budget totals. One restaurant per cart.',
+    description: 'Add a dish by id (D0001 to D3000), or swap one with replace_dish_id. Rejects closed restaurants, diet or allergen conflicts and over-budget totals. One restaurant per cart.',
     input: addInput, output: cartOutput, run: addToCart,
   },
   {

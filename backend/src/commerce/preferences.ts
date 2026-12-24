@@ -23,6 +23,11 @@ export async function getPreferences(userId: string) {
   return {
     enabled: true as const,
     delivered_orders: totals.length,
+    last_order: rows.length ? {
+      restaurant_name: rows[0].restaurant_name as string,
+      items: rows.filter((r) => r.order_id === rows[0].order_id)
+        .map((r) => ({ dish_id: r.dish_id as string, name: r.name as string, quantity: r.quantity as number })),
+    } : null,
     frequent_dishes: top((r) => r.name as string).map((t) => ({ ...t, dish_id: rows.find((r) => r.name === t.value)!.dish_id as string })),
     favourite_restaurants: top((r) => r.restaurant_name as string),
     preferred_cuisines: top((r) => r.cuisine as string),

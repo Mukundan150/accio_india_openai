@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { config } from '../config.js';
 import { db, type Query } from '../database/db.js';
 import { getProfile, secret, sha256 } from '../auth/auth.js';
-import { applyConstraints, assertCartValid, constraintFields, emptyCart, loadItems, lockCart, saveCart } from './cart.js';
+import { applyConstraints, assertCartValid, constraintFields, declareAllergies, emptyCart, loadItems, lockCart, saveCart } from './cart.js';
 import { AppError } from '../domain/rules.js';
 import { consumeOrderAction } from '../security/limits.js';
 import { securityEvent } from '../security/log.js';
@@ -26,6 +26,7 @@ const fingerprint = (items: { dish_id: string; quantity: number; unit_price: num
 export async function previewOrder(userId: string, raw: unknown = {}) {
   const input = previewInput.parse(raw);
   await consumeOrderAction(userId);
+  input.allergens_to_exclude = await declareAllergies(userId, input.allergens_to_exclude);
   return db.tx(async (q) => {
     const cart = await lockCart(q, userId);
     const profile = await getProfile(userId, q);

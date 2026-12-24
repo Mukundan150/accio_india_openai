@@ -13,6 +13,7 @@
     "seed": "tsx scripts/seed.ts",
     "test": "vitest run",
     "eval": "tsx scripts/evals.ts",
+    "scenarios": "tsx scripts/scenarios.ts",
     "mcp:test": "tsx scripts/mcp-smoke.ts"
   },
   "dependencies": {

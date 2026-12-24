@@ -3,7 +3,7 @@ import { db, type Query } from '../database/db.js';
 import { getProfile, type Profile } from '../auth/auth.js';
 import { DISH_SELECT, type DishRow } from './catalog.js';
 import {
-  AppError, DIETS, assertDishAllowed, distanceKm, estimateEta, normalizeAllergens, strictestDiet, type Diet,
+  AppError, DIETS, assertDishAllowed, distanceKm, estimateEta, isKnownAllergen, normalizeAllergens, strictestDiet, type Diet,
 } from '../domain/rules.js';
 
 export const constraintFields = {
@@ -17,7 +17,8 @@ export const constraintInput = z.object(constraintFields);
 const quantity = z.number().int().min(1).max(50);
 export const addInput = z.object({
   dish_id: z.string().max(10),
-  quantity: quantity.default(1),
+  quantity: quantity.optional().describe('Defaults to 1, or to the quantity of the dish being replaced'),
+  replace_dish_id: z.string().max(10).optional().describe('A dish in the cart to swap out for dish_id in one step. If the new dish is refused, the cart is unchanged'),
   mode: z.enum(['add', 'set']).default('add').describe('"add" increases the quantity, "set" replaces it'),
   replace_cart: z.boolean().default(false).describe('Set only after the user agrees to drop items from another restaurant'),
   ...constraintFields,
@@ -26,7 +27,7 @@ export const updateInput = z.object({ dish_id: z.string().max(10), quantity: z.n
 
 export interface CartRow {
   user_id: string; restaurant_id: string | null; version: number; max_total: number | null; max_eta: number | null;
-  extra_allergens: string[]; extra_diet: Diet | null;
+  extra_allergens: string[]; extra_diet: Diet | null; unverified_allergies: string[];
 }
 
 /** Locks the user's cart row, so concurrent changes and order placement run one at a time. */
@@ -62,7 +63,10 @@ export function summarize(profile: Profile, cart: CartRow, rows: Awaited<ReturnT
     items,
     total,
     eta: first ? estimateEta(Math.max(...rows.map((d) => d.prep_minutes)), distanceKm(profile, first)) : null,
-    constraints: { max_total: cart.max_total, max_eta_minutes: cart.max_eta, ...restrictions(profile, cart) },
+    constraints: {
+      max_total: cart.max_total, max_eta_minutes: cart.max_eta, ...restrictions(profile, cart),
+      unverifiable_allergens: cart.unverified_allergies,
+    },
   };
 }
 
@@ -70,6 +74,12 @@ export function summarize(profile: Profile, cart: CartRow, rows: Awaited<ReturnT
 export function assertCartValid(profile: Profile, cart: CartRow, rows: Awaited<ReturnType<typeof loadItems>>) {
   const summary = summarize(profile, cart, rows);
   const { diet, allergens } = restrictions(profile, cart);
+  // Fail closed: what cannot be checked cannot be ordered, and no approval changes that.
+  if (cart.unverified_allergies.length) {
+    throw new AppError('ALLERGEN_UNVERIFIABLE',
+      `The menu data does not record ${cart.unverified_allergies.join(', ')}, so no dish can be confirmed free of it. ` +
+      'Adding and ordering are blocked while this restriction applies. You can remove it in your cart panel.', 409);
+  }
   for (const dish of rows) {
     if (!dish.is_open) throw new AppError('RESTAURANT_CLOSED', `${dish.restaurant_name} is closed and cannot take orders.`, 409);
     if (dish.city !== profile.city) throw new AppError('WRONG_CITY', `${dish.restaurant_name} is in ${dish.city}; your address is in ${profile.city}.`, 409);
@@ -92,6 +102,42 @@ export function applyConstraints(cart: CartRow, c: z.infer<typeof constraintInpu
   if (c.diet) cart.extra_diet = strictestDiet(c.diet, cart.extra_diet ?? undefined);
   cart.extra_allergens = [...new Set([...cart.extra_allergens, ...normalizeAllergens(c.allergens_to_exclude)])];
   return JSON.stringify(cart) !== before;
+}
+
+/**
+ * Records allergies the catalogue cannot check, for this user's carts and orders. The profile is not
+ * changed. It is stored outside the caller's transaction, so it stays even when that call is refused.
+ * Returns the allergens that can be checked.
+ */
+export async function declareAllergies(userId: string, names: string[] = []): Promise<string[]> {
+  const given = names.map((n) => n.trim().toLowerCase()).filter((n) => n && n !== 'none');
+  const unknown = given.filter((n) => !isKnownAllergen(n)).map((n) => n.slice(0, 40));
+  if (unknown.length) {
+    await db.tx(async (q) => {
+      const cart = await lockCart(q, userId);
+      const next = [...new Set([...cart.unverified_allergies, ...unknown])].slice(0, 20);
+      if (next.length === cart.unverified_allergies.length) return;
+      // The new version voids any preview made before the allergy was mentioned.
+      await q('update carts set unverified_allergies=$2, version=version+1 where user_id=$1', [userId, next]);
+    });
+  }
+  return given.filter(isKnownAllergen);
+}
+
+/** The request must say it is deliberate and name exactly what it lifts, so a stale or blind call does nothing. */
+const liftInput = z.object({ confirm: z.literal(true), allergens: z.array(z.string()).min(1).max(20) });
+
+/** Only the user lifts the restriction, from the web app. No MCP tool or model tool can. */
+export async function clearAllergyRestrictions(userId: string, raw: unknown) {
+  const { allergens } = liftInput.parse(raw);
+  await db.tx(async (q) => {
+    const cart = await lockCart(q, userId);
+    if ([...allergens].sort().join() !== [...cart.unverified_allergies].sort().join()) {
+      throw new AppError('CART_CHANGED', 'The allergy restrictions changed. Check them and try again.', 409);
+    }
+    await q(`update carts set unverified_allergies='{}', version=version+1 where user_id=$1`, [userId]);
+  });
+  return viewCart(userId);
 }
 
 /** Every change bumps the version, which invalidates earlier order confirmations. */
@@ -126,11 +172,27 @@ export async function viewCart(userId: string) {
 
 export async function addToCart(userId: string, raw: unknown) {
   const input = addInput.parse(raw);
+  input.allergens_to_exclude = await declareAllergies(userId, input.allergens_to_exclude);
   return db.tx(async (q) => {
     const cart = await lockCart(q, userId);
     const profile = await getProfile(userId, q);
     const [dish] = await q<DishRow>(`${DISH_SELECT} where d.id=$1`, [input.dish_id]);
     if (!dish) throw new AppError('DISH_NOT_FOUND', `No dish with id ${input.dish_id}.`, 404);
+
+    // A swap happens in this one transaction: any refusal below also undoes the removal.
+    let replaced: number | undefined;
+    if (input.replace_dish_id) {
+      const [out] = await q('delete from cart_items where user_id=$1 and dish_id=$2 returning quantity', [userId, input.replace_dish_id]);
+      if (!out) throw new AppError('DISH_NOT_FOUND', `${input.replace_dish_id} is not in your cart, so nothing was changed.`, 404);
+      replaced = out.quantity as number;
+      if (cart.restaurant_id !== dish.restaurant_id) {
+        if ((await q('select 1 from cart_items where user_id=$1 limit 1', [userId])).length) {
+          throw new AppError('CART_RESTAURANT_CONFLICT', 'The new dish is from another restaurant than the rest of your cart, so nothing was changed.', 409);
+        }
+        cart.restaurant_id = null;
+      }
+    }
+    const amount = input.quantity ?? replaced ?? 1;
 
     if (cart.restaurant_id && cart.restaurant_id !== dish.restaurant_id) {
       if (!input.replace_cart) {
@@ -143,7 +205,7 @@ export async function addToCart(userId: string, raw: unknown) {
     cart.restaurant_id = dish.restaurant_id;
 
     const [existing] = await q('select quantity from cart_items where user_id=$1 and dish_id=$2', [userId, dish.id]);
-    const next = input.mode === 'set' ? input.quantity : (existing?.quantity ?? 0) + input.quantity;
+    const next = input.mode === 'set' ? amount : (existing?.quantity ?? 0) + amount;
     if (next > 50) throw new AppError('VALIDATION_ERROR', 'At most 50 of one dish per order.');
     await saveCart(q, cart);
     await q(

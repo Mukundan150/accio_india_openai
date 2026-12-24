@@ -28,19 +28,34 @@ export default function CartPanel() {
       ? <div className="card text-sm text-error"><p>{loadError}</p><button className="btn-ghost mt-2" onClick={reload}>Retry</button></div>
       : <Skeleton rows={2} />;
   }
+  const unverifiable: string[] = cart.constraints?.unverifiable_allergens ?? [];
+  const restriction = unverifiable.length > 0 && (
+    <div className="card space-y-2 text-xs text-error" role="alert">
+      <p>Ordering is blocked: the menu data does not record {unverifiable.join(', ')}, so no dish can be confirmed free of it.</p>
+      <button className="btn-ghost" disabled={busy !== ''}
+        onClick={() => confirm(`Remove the ${unverifiable.join(', ')} restriction? Dishes are not checked for it.`)
+          && run('allergy', async () => { await api('/cart/allergy-restrictions', 'DELETE', { confirm: true, allergens: unverifiable }); await reload(); })}>
+        Remove restriction
+      </button>
+    </div>
+  );
   if (!cart.items.length) {
     return (
+      <>
+      {restriction}
       <div className="card flex flex-col items-center gap-2 py-8 text-center text-sm text-muted">
         <ShoppingBag size={28} aria-hidden />
         <p className="font-semibold text-ink">Your cart is empty</p>
         <p>Ask Genie for something tasty, or browse for yourself.</p>
         <Link to="/explore" className="btn-ghost">Explore restaurants</Link>
       </div>
+      </>
     );
   }
 
   return (
     <div className="space-y-3">
+      {restriction}
       <div className="card space-y-3">
         <div>
           <p className="font-semibold">{cart.restaurant.name}</p>

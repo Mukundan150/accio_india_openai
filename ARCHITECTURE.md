@@ -25,6 +25,7 @@ flowchart TD
 | `commerce/preferences.ts` | Preference memory and suggestions |
 | `mcp/server.ts` | Tool definitions and HTTP transport |
 | `agent/agent.ts`, `agent/llm.ts` | Orchestration and model providers |
+| `agent/intents.ts` | Requests read by code, and checks on what the model says |
 | `app.ts` | HTTP routes, SSE, rate limits, errors |
 
 The frontend (`frontend/src`) is pages plus a few components; `api.ts` handles REST and SSE.
@@ -81,6 +82,42 @@ sequenceDiagram
 
 Any message that is not a plain approval withdraws the pending preview.
 
+## Who decides what
+
+The model chooses dishes and words replies. Anything that must not go wrong is decided by code, because a model
+can misread or make things up.
+
+| Decision | By | Why |
+| --- | --- | --- |
+| Budget, time, allergy and diet limits | Code reads them and adds them to tool calls | The model can forget them |
+| "Where is my order?" | Code lists the orders and calls `track_order` | No tool lists orders, and status must be real |
+| "Make it two", "do kar do" | Code, when the cart has items; it asks if there are several | A quantity must not be read as a yes |
+| "teen idli", "masala dosa do plate" | Code overrides the model's quantity | The number is in the user's words |
+| Approval and the second check above ₹2,000 | Code | Only the user may approve |
+| Replacing a dish | `add_to_cart` with `replace_dish_id`, one transaction | If the new dish is refused, nothing changes |
+| Removing first during a swap | Code refuses it | The old dish must never be lost |
+| Claims of a placed order, unknown order IDs | Code replaces the reply | Nothing may be claimed without an order |
+| Allergies the data does not record | The commerce layer blocks add, replace, preview and placement | No dish can be checked for them, so no approval can override |
+| A cut-off model reply | Discarded with its tool calls, retried once | Half a reply must not change the cart or mislead |
+| A browse or request for suggestions | Code blocks cart changes and previews | Looking must not change anything |
+| The same change twice in one request | Code runs it once | A repeated tool call must not double an item |
+| A request that fails after changing the cart | Code records the changes in the conversation | Asking again must not repeat them |
+| Which dish to suggest, when to ask | Model, within the rules above | Needs language understanding |
+
+**Ask or act.** An order request ("order", "get me") goes to a preview. A browse only lists. The model asks one
+question when the request is too vague or a reference fits several things.
+
+**State.** Each conversation stores its history, the limits stated in it and any pending preview, per user, in the
+database. A later limit replaces an earlier one; allergies only accumulate and diet only gets stricter. The cart
+and prices are always read from the database, not remembered by the model. Spice level is a preference: it steers
+a browse and gives way when nothing matches.
+
+**Memory and time.** Past delivered orders and the meal period (India time, which covers every supported city) go
+into the prompt. With no history the model is told to say so.
+
+**Voice.** Speech fills the text box; the user reads it and presses send, so it takes the same path as typing.
+Starting the microphone stops any reply being read aloud.
+
 ## Cart to order
 
 `preview_order` validates the cart and stores a snapshot with cart and profile versions under the hash of a
@@ -102,6 +139,27 @@ A failed check rolls back, leaving the confirmation usable. `orders.confirmation
 
 Restaurant and dish *names* do reach the model. They are short catalogue fields, but remain untrusted; the
 controls above do not depend on the model behaving.
+
+## Database migrations
+
+There is no migration history table: the server runs every file in `supabase/migrations/` at each start, so each
+must be safe to repeat. `003_unverified_allergies.sql` adds one column with a default and changes no existing
+data.
+
+## Allergies the data cannot check
+
+The catalogue records seven allergens. When a user declares another one (in chat, or through
+`allergens_to_exclude` on `add_to_cart` or `preview_order`), it is stored on their cart row
+(`unverified_allergies`), not on their profile. `assertCartValid`, which web, chat and MCP all go through, then
+refuses with `ALLERGEN_UNVERIFIABLE`. Emptying the cart keeps it and no MCP tool removes it; the user removes
+it in the web cart panel (`DELETE /api/cart/allergy-restrictions`). Removing items and browsing still work.
+The endpoint needs `{"confirm": true, "allergens": [...]}` matching the current list, voids earlier previews and
+never touches profile allergens. It takes the same bearer token as the rest of the API, so a client that makes its own HTTP calls with
+that token could call it.
+
+Phase 3 limits: chat notices an allergy only in phrases such as "allergic to X" or "X se allergy". A dish number is applied only when the message names that dish. Intent
+reading is pattern based, so unusual wording depends on the model. Voice has not been tested with a real
+microphone or speaker voice.
 
 Known gaps: constraint parsing uses patterns, so unusual phrasing relies on the model and the saved profile;
 an external MCP client can approve on its own behalf; eval tokens are unauthenticated by requirement.

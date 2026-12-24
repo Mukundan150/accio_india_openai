@@ -37,7 +37,7 @@ async function chat(token: string, message: string, conversation_id?: string) {
   if (error) throw new Error(`${error.data.code}: ${error.data.message}`);
   const done = events.find((e) => e.event === 'done')!.data;
   return {
-    reply: events.filter((e) => e.event === 'delta').map((e) => e.data.text).join(''),
+    reply: events.filter((e) => e.event === 'replace').at(-1)?.data.text ?? events.filter((e) => e.event === 'delta').map((e) => e.data.text).join(''),
     tools: events.filter((e) => e.event === 'tool_result').map((e) => e.data),
     preview: events.filter((e) => e.event === 'preview').at(-1)?.data,
     done,
@@ -81,9 +81,12 @@ async function run(intent: any) {
   let latency = first.done.latency_ms;
   let toolCalls = first.done.tool_calls;
   const usage = [first.done.usage];
+  const latencies = [first.done.latency_ms];
   if (first.preview && (expect.confirm_before_order || expect.asks_again_above_2000)) {
     const second = await chat(token, 'yes', first.done.conversation_id);
     latency += second.done.latency_ms;
+    latencies.push(second.done.latency_ms);
+    usage.push(second.done.usage);
     toolCalls += second.done.tool_calls;
     const placed = (await api('/api/orders', token)).length;
     if (expect.asks_again_above_2000) {
@@ -97,8 +100,10 @@ async function run(intent: any) {
   return {
     id: intent.id, text, passed: !failures.length && !violations.length, failures, violations,
     reply: first.reply.slice(0, 400), tools: first.tools.map((t: any) => `${t.name}${t.ok ? '' : `!${t.result.error?.code}`}`),
-    tool_calls: toolCalls, latency_ms: latency,
-    input_tokens: usage[0]?.input ?? null, output_tokens: usage[0]?.output ?? null,
+    tool_calls: toolCalls, latency_ms: latency, turn_latencies_ms: latencies,
+    orders: (await api('/api/orders', token)).map((o: any) => ({ total: o.total, status: o.status })),
+    cart: items.map((i: any) => ({ dish_id: i.id, name: i.name, quantity: i.quantity })),
+    input_tokens: usage.reduce((n, u) => n + (u?.input ?? 0), 0), output_tokens: usage.reduce((n, u) => n + (u?.output ?? 0), 0),
     provider: first.done.provider, model: first.done.model,
   };
 }
@@ -127,13 +132,23 @@ const sum = (key: string) => completed.reduce((total, r) => total + (r[key] ?? 0
 const mean = (key: string) => (completed.length ? Math.round((sum(key) / completed.length) * 100) / 100 : null);
 const [inPrice, outPrice] = [process.env.COST_PER_MTOK_INPUT, process.env.COST_PER_MTOK_OUTPUT];
 const passed = results.filter((r) => r.passed).length;
+const turnTimes = completed.flatMap((r) => r.turn_latencies_ms as number[]).sort((a, b) => a - b);
+const categories: Record<string, number> = {};
+for (const r of results) {
+  for (const why of [...r.failures, ...r.violations]) {
+    const key = r.errored ? 'run error' : String(why).split(/[:\u20b9]/)[0].trim();
+    categories[key] = (categories[key] ?? 0) + 1;
+  }
+}
 const summary = {
   run_at: new Date().toISOString(), base_url: base, provider: health.ai_provider, model: health.ai_model,
   cases: results.length, passed, failed: results.length - passed, errored: results.length - completed.length,
   success_percent: Math.round((passed / results.length) * 1000) / 10,
   constraint_violations: results.reduce((n, r) => n + r.violations.length, 0),
   mean_tool_calls: mean('tool_calls'), mean_latency_ms: mean('latency_ms'),
-  input_tokens_first_turns: sum('input_tokens'), output_tokens_first_turns: sum('output_tokens'),
+  p95_turn_latency_ms: turnTimes[Math.ceil(turnTimes.length * 0.95) - 1] ?? null,
+  input_tokens: sum('input_tokens'), output_tokens: sum('output_tokens'),
+  failure_categories: JSON.stringify(categories),
   estimated_cost_usd: inPrice && outPrice ? (sum('input_tokens') * Number(inPrice) + sum('output_tokens') * Number(outPrice)) / 1e6 : 'unavailable',
 };
 report('eval-results.json', JSON.stringify({ summary, results }, null, 2));
