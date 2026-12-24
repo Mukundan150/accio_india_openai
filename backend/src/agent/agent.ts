@@ -1,8 +1,10 @@
 /**
- * Genie: an LLM that acts only through the MCP tools. Three things stay in code, not in the model:
+ * Genie: an LLM that acts only through the MCP tools. These stay in code, not in the model:
  *  1. place_order is never offered to the model. It runs only when the user approves a preview.
  *  2. Constraints the user typed (budget, ETA, allergens, diet) are injected into every tool call.
  *  3. cancel_order runs only if the user's message actually asks to cancel.
+ *  4. Items leave the cart only if the user asked for that, or agreed when asked.
+ *  5. After a preview, the server writes the items, total and ETA itself, from the preview.
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -17,7 +19,11 @@ const MAX_STEPS = 8;
 interface Pending {
   confirmation_id: string; total: number; high: boolean; over: boolean; askedExtra: boolean;
 }
-interface State { history: Msg[]; constraints: ChatConstraints; pending: Pending | null }
+interface State {
+  history: Msg[]; constraints: ChatConstraints; pending: Pending | null;
+  /** Set when the user was asked whether items may be removed. dishId: the clicked dish waiting for that answer. */
+  replace?: { dishId?: string } | null;
+}
 export type Emit = (event: string, data: unknown) => void;
 
 export function mergeConstraints(old: ChatConstraints, next: ChatConstraints): ChatConstraints {
@@ -54,6 +60,14 @@ export function constrainArgs(name: string, args: Record<string, any>, c: ChatCo
   return out;
 }
 
+// English, Hindi and Hinglish wording that asks for items to be taken out or swapped.
+const ASKS_REMOVAL = /\b(replace|remove|clear|empty|delete|drop|swap|switch|change|instead|start over|only (?:the|this)|hata\w*|nikal\w*|badal\w*|khali)\b|हटा|निकाल|बदल|खाली/i;
+export const asksRemoval = (message: string) => ASKS_REMOVAL.test(message);
+
+/** Would this call take something out of the cart? */
+const removes = (name: string, args: Record<string, unknown>) =>
+  name === 'clear_cart' || (name === 'update_cart_item' && args.quantity === 0) || (name === 'add_to_cart' && args.replace_cart === true);
+
 const language = (text: string) =>
   /[\u0900-\u097f]/.test(text) ? 'hi' : /\b(haan|nahi|karo|kardo|kar|chahiye|mujhe|mera)\b/i.test(text) ? 'hinglish' : 'en';
 
@@ -67,6 +81,16 @@ const SAY = {
     en: (t: number, b: number | null) => `₹${t} is above your saved budget of ₹${b}. Reply "yes" again if you still want it.`,
     hinglish: (t: number, b: number | null) => `₹${t} aapke ₹${b} budget se zyada hai. Phir bhi chahiye to "haan" likhiye.`,
     hi: (t: number, b: number | null) => `₹${t} आपके ₹${b} बजट से ज़्यादा है। फिर भी चाहिए तो "हाँ" लिखें।`,
+  },
+  summary: {
+    en: (rest: string, lines: string, t: number, m: number) => `${rest}\n${lines}\nTotal: ₹${t}, about ${m} minutes. Shall I confirm this order?`,
+    hinglish: (rest: string, lines: string, t: number, m: number) => `${rest}\n${lines}\nTotal: ₹${t}, lagbhag ${m} minute. Kya main order confirm karun?`,
+    hi: (rest: string, lines: string, t: number, m: number) => `${rest}\n${lines}\nकुल: ₹${t}, लगभग ${m} मिनट। क्या मैं ऑर्डर कन्फ़र्म करूँ?`,
+  },
+  replace: {
+    en: (rest: string) => `Your cart has items from ${rest}. Should I replace them? Reply "yes" to replace.`,
+    hinglish: (rest: string) => `Aapke cart mein ${rest} ke items hain. Unhe hata kar naya add karun? "haan" likhiye.`,
+    hi: (rest: string) => `आपके कार्ट में ${rest} के आइटम हैं। क्या मैं उन्हें बदल दूँ? "हाँ" लिखें।`,
   },
   placed: {
     en: (id: string, t: number, m: number) => `Order placed! ${id}, ₹${t}, arriving in about ${m} minutes. You can track it below.`,
@@ -96,7 +120,9 @@ Rules:
 - If a search returns no matches, do not repeat it with reworded queries. Use its note and closest_over_limits.
 - If the request is too vague to act on (for example "something nice", or "make it two" with nothing to refer to), ask ONE short question and call no tools. Check view_cart before asking what "it" means. Otherwise do not ask questions you can answer yourself.
 - "Order", "get me", "I want" mean: search, add the best match to the cart, then call preview_order. Browsing questions mean: search and suggest only.
-- After preview_order, summarise items, total and ETA and ask the user to confirm. You cannot place orders; the app does that after the user approves.
+- After preview_order the app itself shows the items, total and ETA and asks the user to confirm. You cannot place orders.
+- Never add up or restate a total from memory. Prices and totals come only from the latest tool result.
+- Never remove or replace cart items unless the user asked for that. If it is needed, ask them first.
 - If nothing matches the diet, allergies, budget or time, say so plainly and offer a real alternative from the search results. Never invent dishes, prices or restaurants.
 - Never suggest relaxing an allergy or diet restriction.
 - For a large quantity, add what the user asked for; the app handles high-value approval.
@@ -106,6 +132,8 @@ Rules:
 export interface ChatRequest {
   userId: string; token: string; mcpUrl: string; message: string; conversationId?: string;
   llm: LlmProvider | null; emit: Emit; signal?: AbortSignal;
+  /** A dish the user picked from a card: added and previewed by code, without the model. */
+  dishId?: string;
 }
 
 export async function chat(req: ChatRequest) {
@@ -148,13 +176,49 @@ export async function chat(req: ChatRequest) {
     return { ok, result, safe };
   };
 
+  const cartHasItems = async () => (await db.query('select 1 from cart_items where user_id=$1 limit 1', [userId])).length > 0;
+  const holdPreview = (result: any) => {
+    state.pending = {
+      confirmation_id: result.confirmation_id, total: result.total,
+      high: result.requires_high_value_ack, over: result.requires_over_budget_ack, askedExtra: false,
+    };
+    meta.preview = result;
+    emit('preview', result);
+  };
+  /** Items, total and ETA as the backend computed them. The model never writes these. */
+  const summarise = (preview: any) => say((reply ? '\n\n' : '') + SAY.summary[language(message) === 'en' ? profile.language : language(message)](
+    preview.restaurant.name, preview.items.map((i: any) => `- ${i.quantity} × ${i.name}: ₹${i.line_total}`).join('\n'),
+    preview.total, preview.eta.eta_minutes));
+
+  const addDish = async (dishId: string, replace: boolean) => {
+    const added = await callTool('add_to_cart', constrainArgs('add_to_cart', { dish_id: dishId, replace_cart: replace }, state.constraints));
+    emit('cart_changed', {});
+    if (!added.ok) {
+      if (added.result.error.code !== 'CART_RESTAURANT_CONFLICT') return say(`${added.result.error.message} (${added.result.error.code})`);
+      const [current] = await db.query('select r.name from carts c join restaurants r on r.id=c.restaurant_id where c.user_id=$1', [userId]);
+      state.replace = { dishId };
+      return say(SAY.replace[language(message)](current.name));
+    }
+    const previewed = await callTool('preview_order', constrainArgs('preview_order', {}, state.constraints));
+    if (!previewed.ok) return say(`${previewed.result.error.message} (${previewed.result.error.code})`);
+    holdPreview(previewed.result);
+    summarise(previewed.result);
+  };
+
   try {
     await mcp.connect(new StreamableHTTPClientTransport(new URL(req.mcpUrl), {
       requestInit: { headers: { authorization: `Bearer ${req.token}` } },
     }));
 
     const pending = state.pending;
-    if (pending && isApproval(message)) {
+    const asked = state.replace;
+    state.replace = null;
+    const agreed = Boolean(asked) && isApproval(message);
+    if (req.dishId || (agreed && asked!.dishId)) {
+      state.pending = null;
+      await addDish(req.dishId ?? asked!.dishId!, !req.dishId);
+      state.history.push({ role: 'user', text: message }, { role: 'assistant', text: reply });
+    } else if (pending && isApproval(message)) {
       const lang = language(message);
       const needsExtra = pending.high || pending.over;
       const extraGiven = pending.askedExtra && (!pending.high || message.replace(/[,₹]/g, '').includes(String(pending.total)));
@@ -207,16 +271,14 @@ export async function chat(req: ChatRequest) {
             output = { error: { code: 'CONFIRMATION_REQUIRED', message: 'Only the user can approve. Ask them to confirm the preview.' } };
           } else if (call.name === 'cancel_order' && !/cancel|radd|mat bhejo|रद्द/i.test(message)) {
             output = { error: { code: 'CONFIRMATION_REQUIRED', message: 'The user did not ask to cancel.' } };
+          } else if (removes(call.name, call.args) && !agreed && !asksRemoval(message) && (await cartHasItems())) {
+            state.replace = {};
+            output = { error: { code: 'CONFIRMATION_REQUIRED', message: 'This removes items the user did not ask to remove. Ask them first.' } };
           } else {
             const { ok, result, safe } = await callTool(call.name, constrainArgs(call.name, call.args, state.constraints));
             output = safe;
             if (ok && call.name === 'preview_order') {
-              state.pending = {
-                confirmation_id: result.confirmation_id, total: result.total,
-                high: result.requires_high_value_ack, over: result.requires_over_budget_ack, askedExtra: false,
-              };
-              meta.preview = result;
-              emit('preview', result);
+              holdPreview(result);
             } else if (ok && ['add_to_cart', 'update_cart_item', 'clear_cart'].includes(call.name)) {
               state.pending = null;
               meta.preview = undefined;
@@ -226,6 +288,12 @@ export async function chat(req: ChatRequest) {
         }
         state.history.push({ role: 'tool', results });
         emit('cart_changed', {});
+        if (meta.preview) {
+          const before = reply.length;
+          summarise(meta.preview);
+          state.history.push({ role: 'assistant', text: reply.slice(before) });
+          finished = true;
+        }
       }
       if (!finished) say('I could not finish that in a reasonable number of steps. Please try a simpler request.');
     }

@@ -106,6 +106,29 @@ export async function login(body: unknown) {
   return { token: await issueToken(db.query, user.id, 'tgs', 7) };
 }
 
+const resetUnavailable = () => new AppError('NOT_AVAILABLE', 'Password reset is not available on this server.', 501);
+
+/** Answers the same way whether or not the address has an account. */
+export async function requestPasswordReset(body: unknown, origin: string) {
+  const { email } = z.object({ email: z.email().max(120) }).parse(body);
+  if (!supabaseEnabled()) throw resetUnavailable();
+  const { error } = await supabase(config.supabase.anonKey).auth.resetPasswordForEmail(email.toLowerCase(),
+    origin ? { redirectTo: `${origin}/reset-password` } : {});
+  if (error) console.error('Password reset email failed:', error.message);
+}
+
+/** `access_token` is the one-time token from the emailed link. Every existing session of the user ends. */
+export async function resetPassword(body: unknown) {
+  const input = z.object({ access_token: z.string().min(20).max(4000), password: credentials.shape.password }).parse(body);
+  if (!supabaseEnabled()) throw resetUnavailable();
+  const admin = supabase(config.supabase.serviceKey).auth;
+  const { data } = await admin.getUser(input.access_token);
+  if (!data.user) throw new AppError('UNAUTHORIZED', 'This reset link is invalid or has expired. Request a new one.', 401);
+  const { error } = await admin.admin.updateUserById(data.user.id, { password: input.password });
+  if (error) throw new AppError('VALIDATION_ERROR', error.message);
+  await db.query('delete from auth_tokens where user_id=$1', [data.user.id]);
+}
+
 export const logout = (token: string) => db.query('delete from auth_tokens where token_hash=$1', [sha256(token)]);
 
 export async function userIdForToken(token: string): Promise<string | null> {

@@ -40,7 +40,7 @@ describe('agent orchestration', () => {
 
   it('ignores a model that calls place_order itself', async () => {
     const token = await s.evalToken({ diet: 'nonveg' });
-    script = [use('add_to_cart', { dish_id: 'D0001' }), use('preview_order'), use('place_order', { confirmation_id: 'x' }), 'ok'];
+    script = [use('add_to_cart', { dish_id: 'D0001' }), use('place_order', { confirmation_id: 'x' }), use('preview_order')];
     await s.chat(token, 'order a dosa');
     expect(await orders(token)).toHaveLength(0);
   });
@@ -101,6 +101,52 @@ describe('agent orchestration', () => {
     script = [use('cancel_order', { order_id: 'ORD-1' }), 'ok'];
     const res = await s.chat(token, 'where is my food');
     expect(res.find('tool_result')).toBeUndefined();
+  });
+
+  it('writes the total from the latest preview, never an earlier price', async () => {
+    const token = await s.evalToken({ diet: 'nonveg' });
+    script = [use('add_to_cart', { dish_id: 'D0001' }), use('preview_order')];
+    const first = await s.chat(token, 'order a dosa');
+    expect(first.text).toContain('Total: ₹343');
+    // The model tries to reuse the old price; its sentence is never shown.
+    script = [use('clear_cart'), use('add_to_cart', { dish_id: 'D0002' }), use('preview_order'), 'Total: ₹343 ₹286. Confirm?'];
+    const second = await s.chat(token, 'replace it with the chettinad chicken', first.conversation);
+    expect(second.find('preview').total).toBe(286);
+    expect(second.text).toContain('Total: ₹286');
+    expect(second.text).not.toContain('343');
+  });
+
+  it('asks before removing items the user did not ask to remove', async () => {
+    const token = await s.evalToken({ diet: 'nonveg' });
+    script = [use('add_to_cart', { dish_id: 'D0001' }), 'Added.'];
+    const first = await s.chat(token, 'add a dosa');
+    script = [use('clear_cart'), 'Should I replace your dosa?'];
+    await s.chat(token, 'find a faster delivery option', first.conversation);
+    expect((await s.call('GET', '/api/cart', token)).body.items).toHaveLength(1);
+    script = [use('clear_cart'), 'Cleared.'];
+    await s.chat(token, 'yes', first.conversation);
+    expect((await s.call('GET', '/api/cart', token)).body.items).toHaveLength(0);
+  });
+
+  it('adds exactly the dish picked from a card, without the model', async () => {
+    const token = await s.evalToken({ diet: 'nonveg', budget: 2000 });
+    script = [];
+    // D0003 and D0004 are both "Rava Upma" at different prices.
+    const picked = await s.call('GET', '/api/cart', token).then(() => s.chat(token, 'Order 1 Rava Upma', undefined, 'D0004'));
+    expect(picked.find('preview').items.map((i: any) => i.dish_id)).toEqual(['D0004']);
+    expect(picked.text).toContain('Total: ₹286');
+    expect(await orders(token)).toHaveLength(0);
+  });
+
+  it('asks before a picked dish replaces another restaurant', async () => {
+    const token = await s.evalToken({ diet: 'nonveg', budget: 100000 });
+    await s.call('POST', '/api/cart/items', token, { dish_id: 'D0001' });
+    const other = (await s.call('GET', '/api/restaurants?limit=20', token)).body.restaurants.find((r: any) => r.restaurant_id !== 'R001');
+    const dishId = other.matching_dishes[0].dish_id;
+    const ask = await s.chat(token, 'Order 1 of this', undefined, dishId);
+    expect(ask.find('preview')).toBeUndefined();
+    const done = await s.chat(token, 'yes', ask.conversation);
+    expect(done.find('preview').items.map((i: any) => i.dish_id)).toEqual([dishId]);
   });
 
   it('keeps conversations private', async () => {

@@ -1,54 +1,70 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import ProfileFields, { readProfile } from '../components/ProfileFields';
+import Skeleton from '../components/Skeleton';
 
 export default function Profile() {
   const [profile, setProfile] = useState<any>(null);
   const [preferences, setPreferences] = useState<any>(null);
-  const [message, setMessage] = useState('');
-  useEffect(() => {
-    api('/profile').then(setProfile).catch((e) => setMessage(e.message));
+  const [message, setMessage] = useState<{ text: string; failed?: boolean }>({ text: '' });
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    setMessage({ text: '' });
+    api('/profile').then(setProfile).catch((e) => setMessage({ text: e.message, failed: true }));
     api('/preferences').then(setPreferences).catch(() => {});
   }, []);
+  useEffect(load, [load]);
 
   const save = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setBusy(true);
     try {
       setProfile(await api('/profile', 'PATCH', readProfile(new FormData(e.currentTarget))));
-      setMessage('Saved. Earlier order previews are now invalid.');
-    } catch (err) { setMessage((err as Error).message); }
+      setMessage({ text: 'Saved. Earlier order previews are no longer valid.' });
+    } catch (err) { setMessage({ text: (err as Error).message, failed: true }); }
+    setBusy(false);
   };
+  const change = (method: 'PATCH' | 'DELETE', body?: unknown) =>
+    api('/preferences', method, body).then(setPreferences).catch((e) => setMessage({ text: e.message, failed: true }));
   const list = (label: string, items: any[]) => (
-    <p><span className="font-semibold">{label}:</span> {items.length ? items.map((i) => `${i.value} (${i.count})`).join(', ') : 'none yet'}</p>
+    <div>
+      <p className="label">{label}</p>
+      {items.length ? <div className="flex flex-wrap gap-1">{items.map((i) => <span key={i.value} className="chip">{i.value} × {i.count}</span>)}</div>
+        : <p className="text-xs text-muted">None yet</p>}
+    </div>
   );
 
-  if (!profile) return <p className="text-sm text-muted">{message || 'Loading…'}</p>;
+  if (!profile) {
+    return message.failed
+      ? <div role="alert" className="card text-sm text-error"><p>{message.text}</p><button className="btn-ghost mt-2" onClick={load}>Retry</button></div>
+      : <Skeleton rows={3} />;
+  }
   return (
-    <div className="grid max-w-3xl gap-4 md:grid-cols-2">
-      <form onSubmit={save} className="card space-y-3">
-        <h1 className="text-lg font-bold">Profile</h1>
-        <p className="text-sm text-muted">{profile.email}</p>
+    <div className="mx-auto grid max-w-4xl gap-4 2xl:grid-cols-[3fr_2fr]">
+      <form onSubmit={save} className="card space-y-4">
+        <div><h1 className="title">Profile & preferences</h1><p className="text-sm text-muted">{profile.email}</p></div>
         <ProfileFields value={profile} />
-        <button className="btn w-full">Save</button>
-        {message && <p className="text-sm text-muted">{message}</p>}
+        <button className="btn w-full" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+        <p role="status" className={`text-sm ${message.failed ? 'text-error' : 'text-green-700'}`}>{message.text}</p>
       </form>
-      <section className="card space-y-2 self-start text-sm">
-        <h2 className="text-lg font-bold">What Genie has learned</h2>
-        <p className="text-muted">Built only from your delivered orders.</p>
-        {preferences?.enabled ? (
+      <section className="card space-y-3 self-start text-sm">
+        <div><h2 className="text-lg font-bold">Personalization</h2><p className="text-muted">What Genie has learned, only from your delivered orders.</p></div>
+        {!preferences ? <Skeleton rows={2} className="h-10" /> : preferences.enabled ? (
           <>
-            <p>Delivered orders counted: {preferences.delivered_orders}</p>
-            {list('Frequent dishes', preferences.frequent_dishes)}
+            <dl className="grid grid-cols-3 gap-2 text-center">
+              {[['Delivered orders', preferences.delivered_orders], ['Typical spend', preferences.typical_spend ? `₹${preferences.typical_spend}` : '—'],
+                ['Spice', preferences.typical_spice_level === null ? '—' : `${preferences.typical_spice_level}/5`]].map(([k, v]) => (
+                <div key={k} className="rounded-xl bg-orange-50 p-2"><dd className="text-lg font-bold">{v}</dd><dt className="text-xs text-muted">{k}</dt></div>
+              ))}
+            </dl>
+            {list('Frequently ordered', preferences.frequent_dishes)}
             {list('Favourite restaurants', preferences.favourite_restaurants)}
-            {list('Cuisines', preferences.preferred_cuisines)}
-            <p>Typical spice: {preferences.typical_spice_level ?? '—'} / 5 · Typical spend: {preferences.typical_spend ? `₹${preferences.typical_spend}` : '—'}</p>
+            {list('Preferred cuisines', preferences.preferred_cuisines)}
           </>
         ) : <p>Preference suggestions are off.</p>}
         <div className="flex gap-2">
-          <button className="btn-ghost" onClick={() => api('/preferences', 'PATCH', { enabled: !preferences?.enabled }).then(setPreferences)}>
-            {preferences?.enabled ? 'Turn off' : 'Turn on'}
-          </button>
-          <button className="btn-ghost" onClick={() => api('/preferences', 'DELETE').then(setPreferences)}>Reset</button>
+          <button className="btn-ghost" disabled={!preferences} onClick={() => change('PATCH', { enabled: !preferences?.enabled })}>{preferences?.enabled ? 'Turn off' : 'Turn on'}</button>
+          <button className="btn-ghost" disabled={!preferences} onClick={() => confirm('Forget what Genie has learned so far?') && change('DELETE')}>Reset</button>
         </div>
       </section>
     </div>

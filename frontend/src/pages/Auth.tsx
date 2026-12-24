@@ -1,42 +1,156 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { api, session } from '../api';
+import { safeNext } from '../lib/redirect';
+import FoodArt from '../components/FoodArt';
 import ProfileFields, { readProfile } from '../components/ProfileFields';
 
+function Shell({ children }: { children: ReactNode }) {
+  return (
+    <div className="min-h-dvh lg:grid lg:grid-cols-2">
+      <aside className="sticky top-0 hidden h-dvh flex-col justify-between overflow-hidden bg-brand-dark p-10 text-white lg:flex">
+        <p className="text-2xl font-bold">🧞 Twiggy Genie</p>
+        <div>
+          <h2 className="max-w-md text-4xl font-bold leading-tight">Say what you're craving. Genie does the rest.</h2>
+          <p className="mt-3 max-w-md text-orange-100">Order by chat or voice, in English, Hindi or Hinglish. Your diet, allergies and budget are always respected, and nothing is ordered until you approve it.</p>
+          <div className="mt-8 grid max-w-md grid-cols-4 gap-3">
+            {['Masala Dosa', 'Veg Biryani', 'Noodles', 'Pav Bhaji', 'Gulab Jamun', 'Idli', 'Paneer Curry', 'Salad'].map((n) => <FoodArt key={n} name={n} className="aspect-square w-full" />)}
+          </div>
+        </div>
+        <p className="text-sm text-orange-100">A demo app: no real food or payments.</p>
+      </aside>
+      <main className="flex items-center justify-center p-4 py-8">
+        <div className="w-full max-w-md">
+          <p className="mb-4 text-2xl font-bold lg:hidden">🧞 Twiggy <span className="text-brand-dark">Genie</span></p>
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function Password({ label, autoComplete }: { label: string; autoComplete: string }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div>
+      <label className="label" htmlFor="password">{label}</label>
+      <div className="relative">
+        <input id="password" className="input pr-12" name="password" type={shown ? 'text' : 'password'} required minLength={8} maxLength={100} autoComplete={autoComplete} />
+        <button type="button" className="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center text-muted" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={() => setShown(!shown)}>
+          {shown ? <EyeOff size={18} /> : <Eye size={18} />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const Submit = ({ busy, children }: { busy: boolean; children: ReactNode }) => (
+  <button className="btn w-full" disabled={busy}>{busy && <Loader2 size={16} className="animate-spin" aria-hidden />}{children}</button>
+);
+const Alert = ({ text, tone = 'error' }: { text: string; tone?: 'error' | 'info' }) =>
+  text ? <p role="alert" className={`rounded-xl px-3 py-2 text-sm ${tone === 'error' ? 'bg-red-50 text-red-700' : 'bg-orange-50 text-brand-dark'}`}>{text}</p> : null;
+const linkButton = 'cursor-pointer text-sm font-semibold text-brand-dark underline';
+const EmailInput = (props: { value: string; onChange: (v: string) => void }) => (
+  <label className="block"><span className="label">Email</span>
+    <input className="input" name="email" type="email" required maxLength={120} autoComplete="email" value={props.value} onChange={(e) => props.onChange(e.target.value)} /></label>
+);
+
+type Mode = 'login' | 'register' | 'onboard' | 'forgot';
+
 export default function Auth() {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const query = new URLSearchParams(location.search);
+  const [mode, setMode] = useState<Mode>('login');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState(query.get('expired') ? 'Your session ended. Please log in again.' : query.get('reset') ? 'Password changed. Log in with the new one.' : '');
   const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState(''); // held in memory only, between the two registration steps
+  const [canReset, setCanReset] = useState(true);
+  useEffect(() => { api('/auth/config').then((c) => setCanReset(c.password_reset)).catch(() => {}); }, []);
+  const go = (next: Mode) => { setMode(next); setError(''); setNotice(''); };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (busy) return;
     const form = new FormData(e.currentTarget);
-    const body = {
-      email: form.get('email'), password: form.get('password'),
-      ...(mode === 'register' ? readProfile(form) : {}),
-    };
-    setBusy(true);
-    setError('');
+    if (mode === 'register') { setPassword(String(form.get('password'))); return go('onboard'); }
+    setBusy(true); setError(''); setNotice('');
     try {
-      session.set((await api(`/auth/${mode}`, 'POST', body)).token);
-      location.assign('/');
+      if (mode === 'forgot') {
+        await api('/auth/forgot', 'POST', { email });
+        setNotice('If that address has an account, a reset link is on its way.');
+        setBusy(false);
+        return;
+      }
+      const body = mode === 'login' ? { email, password: form.get('password') } : { email, password, ...readProfile(form) };
+      session.set((await api(`/auth/${mode === 'login' ? 'login' : 'register'}`, 'POST', body)).token);
+      location.assign(safeNext(query.get('next')));
+    } catch (err) { setError((err as Error).message); setBusy(false); }
+  };
+
+  if (mode === 'onboard') {
+    return (
+      <Shell>
+        <form onSubmit={submit} className="card animate-rise space-y-4">
+          <div><p className="chip">Step 2 of 2</p><h1 className="title mt-1">Tell Genie about you</h1><p className="text-sm text-muted">You can change any of this later.</p></div>
+          <ProfileFields />
+          <Alert text={error} />
+          <Submit busy={busy}>Create account</Submit>
+          <button type="button" className={linkButton} onClick={() => go('register')}>Back to email and password</button>
+        </form>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell>
+      <form key={mode} onSubmit={submit} className="card animate-rise space-y-4 p-6">
+        <div>
+          {mode === 'register' && <p className="chip">Step 1 of 2</p>}
+          <h1 className="title">{mode === 'login' ? 'Welcome back' : mode === 'register' ? 'Create your account' : 'Reset your password'}</h1>
+        </div>
+        <Alert text={notice} tone="info" />
+        <EmailInput value={email} onChange={setEmail} />
+        {mode !== 'forgot' && <Password label={mode === 'register' ? 'Password (8+ characters)' : 'Password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />}
+        {mode === 'login' && <div className="text-right"><button type="button" className={linkButton} onClick={() => go('forgot')}>Forgot password?</button></div>}
+        {mode === 'forgot' && !canReset && <Alert text="Password reset is not available on this server." />}
+        <Alert text={error} />
+        {(mode !== 'forgot' || canReset) && <Submit busy={busy}>{mode === 'login' ? 'Log in' : mode === 'register' ? 'Continue' : 'Email me a reset link'}</Submit>}
+        <p className="text-center">
+          <button type="button" className={linkButton} onClick={() => go(mode === 'login' ? 'register' : 'login')}>
+            {mode === 'login' ? 'New here? Create an account' : 'Back to log in'}
+          </button>
+        </p>
+      </form>
+    </Shell>
+  );
+}
+
+/** Opened from the emailed link, which carries a one-time token after the # (never sent to servers or logs). */
+export function ResetPassword() {
+  const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get('access_token') ?? '');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (location.hash) history.replaceState(null, '', location.pathname); }, []);
+
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try {
+      await api('/auth/reset', 'POST', { access_token: token, password: new FormData(e.currentTarget).get('password') });
+      session.clear();
+      location.assign('/login?reset=1');
     } catch (err) { setError((err as Error).message); setBusy(false); }
   };
 
   return (
-    <main className="mx-auto max-w-md p-4 py-10">
-      <h1 className="text-3xl font-bold">🧞 Twiggy <span className="text-brand-dark">Genie</span></h1>
-      <p className="mb-6 text-muted">Tell us what you're craving. We'll respect your diet, allergies and budget.</p>
-      <form onSubmit={submit} className="card space-y-3">
-        <label className="block"><span className="label">Email</span><input className="input" name="email" type="email" required autoComplete="email" /></label>
-        <label className="block"><span className="label">Password (8+ characters)</span>
-          <input className="input" name="password" type="password" required minLength={8} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>
-        {mode === 'register' && <ProfileFields />}
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <button className="btn w-full" disabled={busy}>{mode === 'login' ? 'Log in' : 'Create account'}</button>
-        <button type="button" className="w-full text-sm text-brand-dark underline" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
-          {mode === 'login' ? 'New here? Create an account' : 'Already registered? Log in'}
-        </button>
+    <Shell>
+      <form onSubmit={submit} className="card space-y-4 p-6">
+        <h1 className="title">Choose a new password</h1>
+        {token ? <><Password label="New password (8+ characters)" autoComplete="new-password" /><Alert text={error} /><Submit busy={busy}>Change password</Submit></>
+          : <Alert text="This reset link is missing or has expired. Request a new one from the log in page." />}
+        <a className={linkButton} href="/login">Back to log in</a>
       </form>
-    </main>
+    </Shell>
   );
 }

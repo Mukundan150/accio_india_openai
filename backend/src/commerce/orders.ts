@@ -31,6 +31,8 @@ export async function previewOrder(userId: string, raw: unknown = {}) {
     if (applyConstraints(cart, input)) await saveCart(q, cart);
     const summary = assertCartValid(profile, cart, rows);
 
+    // Only the newest preview may be approved.
+    await q('update order_confirmations set expires_at=now() where user_id=$1 and consumed_at is null and expires_at > now()', [userId]);
     const confirmationId = secret('conf');
     const snapshot = {
       restaurant: summary.restaurant, items: summary.items, total: summary.total, eta: summary.eta,
@@ -45,6 +47,7 @@ export async function previewOrder(userId: string, raw: unknown = {}) {
     );
     return {
       confirmation_id: confirmationId,
+      cart_version: cart.version,
       expires_at: new Date(row.expires_at).toISOString(),
       ...snapshot,
       saved_budget: profile.default_budget,

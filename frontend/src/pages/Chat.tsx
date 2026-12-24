@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Mic, MicOff, Send, Square, Volume2, VolumeX } from 'lucide-react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { ArrowDown, Check, Loader2, Mic, Send, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { api, cartChanged, stream } from '../api';
 import { canListen, canSpeak, listen, speak, speechLang } from '../speech';
-import PreviewCard from '../components/PreviewCard';
+import FoodCard from '../components/FoodCard';
+import Markdown from '../components/Markdown';
 import OrderTracker from '../components/OrderTracker';
-import DishCard from '../components/DishCard';
-import ReplyText from '../components/ReplyText';
-import { offersChoices, suggestedDishes } from '../suggestions';
+import PreviewCard from '../components/PreviewCard';
+import Skeleton from '../components/Skeleton';
+import { offersChoices, recommendations } from '../suggestions';
 
 interface Message { role: 'user' | 'assistant'; content: string; meta?: { trace?: any[]; preview?: any; order?: any }; running?: string }
 
@@ -16,7 +17,7 @@ const LABELS: Record<string, string> = {
   update_cart_item: 'Updating your cart', clear_cart: 'Emptying your cart', view_cart: 'Checking your cart',
   preview_order: 'Preparing the order preview', place_order: 'Placing your order', track_order: 'Tracking your order', cancel_order: 'Cancelling your order',
 };
-const IDEAS = ['Something spicy under ₹300 in 30 minutes, no peanuts', 'A light dinner under ₹350', 'Mujhe 300 rupees ke andar kuch spicy veg chahiye', 'Where is my order?'];
+const IDEAS = ['Something spicy under ₹300', 'Vegetarian lunch within 20 minutes', 'Suggest my usual order', 'Mujhe kuch spicy veg chahiye', 'Where is my order?'];
 
 function outcome(t: any) {
   if (!t.ok) return `${t.result.error?.code}: ${t.result.error?.message}`;
@@ -25,49 +26,75 @@ function outcome(t: any) {
   return 'done';
 }
 
+const hello = () => {
+  const hour = new Date().getHours();
+  return hour < 5 ? 'Hello' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+};
+
 export default function Chat() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const fresh = (useLocation().state as { fresh?: number } | null)?.fresh;
   const [messages, setMessages] = useState<Message[]>([]);
+  const [loading, setLoading] = useState(Boolean(id));
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [suggestions, setSuggestions] = useState<any>(null);
-  const [language, setLanguage] = useState('en');
+  const [profile, setProfile] = useState<any>(null);
   const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState<number | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
   const [autoSpeak, setAutoSpeak] = useState(localStorage.getItem('autoSpeak') === '1');
-  const conversation = useRef<string | undefined>(undefined);
+  const conversation = useRef<string | null | undefined>(null); // null: nothing loaded yet
+  const seenFresh = useRef(fresh);
   const abort = useRef<AbortController | null>(null);
-  const stopListening = useRef<(() => void) | null>(null);
-  const bottom = useRef<HTMLDivElement>(null);
+  const voice = useRef<ReturnType<typeof listen> | null>(null);
+  const beforeVoice = useRef('');
+  const lastSent = useRef<{ text: string; dishId?: string } | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
 
   useEffect(() => {
     api('/suggestions').then(setSuggestions).catch(() => {});
-    api('/profile').then((p) => setLanguage(p.language)).catch(() => {});
-    return () => { abort.current?.abort(); stopListening.current?.(); if (canSpeak) speechSynthesis.cancel(); };
+    api('/profile').then(setProfile).catch(() => {});
+    return () => { abort.current?.abort(); voice.current?.cancel(); if (canSpeak) speechSynthesis.cancel(); };
   }, []);
   useEffect(() => {
-    if (id === conversation.current) return;
+    // Our own navigation to a brand-new conversation keeps the stream; any other change starts clean.
+    if (id === conversation.current && fresh === seenFresh.current) return;
+    seenFresh.current = fresh;
+    abort.current?.abort();
     conversation.current = id;
-    setMessages([]);
-    if (id) api(`/conversations/${id}`).then(setMessages).catch((e) => setError(e.message));
-  }, [id]);
-  // Braces matter: newer browsers return a promise from scrollIntoView, which React would treat as cleanup.
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+    setMessages([]); setError(''); setBusy(false); setLoading(Boolean(id));
+    follow.current = true;
+    if (id) api(`/conversations/${id}`).then(setMessages).catch((e) => setError(e.message)).finally(() => setLoading(false));
+  }, [id, fresh]);
+  // Follow new content only while the reader is already at the bottom.
+  useEffect(() => { if (follow.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; }, [messages, error]);
+  const onScroll = () => {
+    const el = scroller.current!;
+    follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    setAtBottom(follow.current);
+  };
+  const toBottom = () => { follow.current = true; scroller.current!.scrollTop = scroller.current!.scrollHeight; };
 
-  const send = async (text: string) => {
+  const send = async (text: string, dishId?: string) => {
     if (!text.trim() || busy) return;
-    stopListening.current?.();
+    voice.current?.cancel();
+    setListening(false);
     setBusy(true); setError(''); setInput('');
+    lastSent.current = { text, dishId };
+    follow.current = true;
     const reply: Message = { role: 'assistant', content: '', meta: { trace: [] }, running: 'Thinking' };
     setMessages((m) => [...m, { role: 'user', content: text }, reply]);
-    const update = () => setMessages((m) => [...m.slice(0, -1), { ...reply, meta: { ...reply.meta } }]);
-    abort.current = new AbortController();
+    const controller = (abort.current = new AbortController());
+    const update = () => !controller.signal.aborted && setMessages((m) => [...m.slice(0, -1), { ...reply, meta: { ...reply.meta } }]);
     try {
       await stream('/chat', (event, data) => {
         if (event === 'conversation' && !conversation.current) {
           conversation.current = data.id;
-          navigate(`/chat/${data.id}`, { replace: true });
+          navigate(`/chat/${data.id}`, { replace: true, state: { fresh: seenFresh.current } });
           window.dispatchEvent(new Event('conversations-changed'));
         } else if (event === 'delta') { reply.content += data.text; reply.running = undefined; }
         else if (event === 'tool_start') reply.running = LABELS[data.name] ?? data.name;
@@ -78,102 +105,153 @@ export default function Chat() {
         else if (event === 'error') setError(data.message);
         else if (event === 'done' && autoSpeak && canSpeak) speak(reply.content);
         update();
-      }, abort.current.signal, { message: text, conversation_id: conversation.current });
+      }, controller.signal, { message: text, conversation_id: conversation.current ?? undefined, dish_id: dishId });
     } catch (e) {
-      if (!abort.current.signal.aborted) setError((e as Error).message);
+      if (!controller.signal.aborted) setError((e as Error).message);
     }
+    if (abort.current !== controller) return; // the user moved to another conversation
     reply.running = undefined;
-    update();
+    setMessages((m) => [...m.slice(0, -1), { ...reply }]);
     setBusy(false);
   };
 
-  const toggleMic = () => {
-    if (listening) return stopListening.current?.();
+  const endVoice = () => { setListening(false); voice.current = null; };
+  const startVoice = () => {
     if (!localStorage.getItem('voiceConsent')) {
       if (!confirm('Voice input uses your browser’s speech recognition, which may send audio to the browser vendor (for example Google in Chrome). Continue?')) return;
       localStorage.setItem('voiceConsent', '1');
     }
+    beforeVoice.current = input;
+    setError('');
     setListening(true);
-    stopListening.current = listen(speechLang(language), setInput, (err) => {
-      setListening(false);
-      stopListening.current = null;
-      if (err && err !== 'aborted') setError(`Voice input failed: ${err}`);
+    voice.current = listen(speechLang(profile?.language ?? 'en'), setInput, (problem) => {
+      endVoice();
+      if (problem) setError(problem);
     });
   };
+  const cancelVoice = () => { voice.current?.cancel(); setInput(beforeVoice.current); endVoice(); };
+  const readAloud = (index: number, text: string) => {
+    if (speaking === index) { speechSynthesis.cancel(); return setSpeaking(null); }
+    setSpeaking(index);
+    speak(text, () => setSpeaking((current) => (current === index ? null : current)));
+  };
 
-  const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content;
+  const lastPreview = messages.reduce((last, m, i) => (m.meta?.preview ? i : last), -1);
+  const firstName = profile?.full_name && profile.full_name !== 'Evaluation user' ? profile.full_name.split(' ')[0] : '';
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex-1 space-y-4 overflow-y-auto pb-4">
-        {messages.length === 0 && (
-          <div className="space-y-4">
-            <h1 className="text-2xl font-bold">{suggestions?.greeting ?? 'What are you craving?'}</h1>
-            <div className="flex flex-wrap gap-2">{IDEAS.map((idea) => <button key={idea} className="btn-ghost text-left" onClick={() => send(idea)}>{idea}</button>)}</div>
+    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
+      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 space-y-4 overflow-y-auto py-4">
+        {loading && <Skeleton rows={3} className="h-16" />}
+        {!loading && messages.length === 0 && !id && (
+          <div className="animate-rise space-y-4">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{hello()}{firstName ? `, ${firstName}` : ''} 👋</h1>
+              <p className="text-muted">{suggestions?.greeting ?? 'What are you craving?'}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">{IDEAS.map((idea) => <button key={idea} className="btn-ghost text-left" disabled={busy} onClick={() => send(idea)}>{idea}</button>)}</div>
+            {!suggestions && <Skeleton rows={2} grid className="h-36" />}
             {suggestions?.dishes.length > 0 && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {suggestions.dishes.map((d: any) => <DishCard key={d.dish_id} dish={d} note={`${d.restaurant_name} · ${d.reason}`} />)}
-              </div>
+              <section aria-label="Suggested for you" className="space-y-2">
+                <h2 className="text-sm font-bold">Suggested for you</h2>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {suggestions.dishes.map((d: any) => <FoodCard key={d.dish_id} dish={d} note={d.reason} />)}
+                </div>
+              </section>
             )}
           </div>
         )}
-        {messages.map((m, i) => (
-          <div key={i} className={m.role === 'user' ? 'flex justify-end' : 'space-y-2'}>
-            {(m.meta?.trace?.length ?? 0) > 0 && (
-              <details className="text-xs text-muted">
-                <summary className="cursor-pointer">{m.meta!.trace!.length} tool calls · {m.meta!.trace!.map((t) => LABELS[t.name] ?? t.name).join(' → ')}</summary>
-                {m.meta!.trace!.map((t, n) => (
-                  <details key={n} className="ml-3 mt-1">
-                    <summary className={`cursor-pointer ${t.ok ? '' : 'text-red-600'}`}>{t.name}: {outcome(t)}</summary>
-                    <pre className="max-h-48 overflow-auto rounded-lg bg-white p-2">{JSON.stringify({ input: t.args, output: t.result }, null, 2)}</pre>
-                  </details>
-                ))}
-              </details>
-            )}
-            {m.running && <p className="animate-pulse text-sm text-muted">{m.running}…</p>}
-            {m.content && (
-              <div className={`max-w-[90%] whitespace-pre-wrap rounded-2xl px-4 py-2 text-sm ${m.role === 'user' ? 'bg-brand-dark text-white' : 'card'}`}>
-                {m.role === 'user' ? m.content : (
-                  <ReplyText content={m.content} disabled={busy}
-                    // Earlier turns count too: a follow-up reply may list dishes without searching again.
-                    dishes={offersChoices(m.meta) && !m.running ? suggestedDishes(m.content, messages.slice(0, i + 1).flatMap((x) => x.meta?.trace ?? [])) : []}
-                    onPick={(d) => send(`Order 1 ${d.name} from ${d.restaurant}`)} />
-                )}
-                {m.role === 'assistant' && canSpeak && (
-                  <span className="mt-1 flex gap-2 text-muted">
-                    <button aria-label="Read aloud" onClick={() => speak(m.content)}><Volume2 size={14} /></button>
-                    <button aria-label="Stop reading" onClick={() => speechSynthesis.cancel()}><VolumeX size={14} /></button>
-                  </span>
-                )}
+        {messages.map((m, i) => {
+          if (m.role === 'user') {
+            return (
+              <div key={i} className="flex animate-rise justify-end">
+                <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-brand-dark px-4 py-2 text-sm text-white">{m.content}</p>
               </div>
-            )}
-            {m.meta?.preview && !m.meta.order && <PreviewCard preview={m.meta.preview} onPlaced={(o) => navigate(`/orders/${o.order_id}`)} />}
-            {m.meta?.order && <OrderTracker orderId={m.meta.order.order_id} />}
-          </div>
-        ))}
+            );
+          }
+          // Earlier turns count too: a follow-up reply may list dishes without searching again.
+          const offer = !m.running && offersChoices(m.meta)
+            ? recommendations(m.content, messages.slice(0, i + 1).flatMap((x) => x.meta?.trace ?? []))
+            : { text: m.content, dishes: [] };
+          return (
+            <div key={i} className="space-y-2">
+              {(m.meta?.trace?.length ?? 0) > 0 && (
+                <details className="text-xs text-muted">
+                  <summary className="cursor-pointer py-1">{m.meta!.trace!.length} tool calls · {m.meta!.trace!.map((t) => LABELS[t.name] ?? t.name).join(' → ')}</summary>
+                  {m.meta!.trace!.map((t, n) => (
+                    <details key={n} className="ml-3 mt-1">
+                      <summary className={`cursor-pointer ${t.ok ? '' : 'text-error'}`}>{t.name}: {outcome(t)}</summary>
+                      <pre className="max-h-48 overflow-auto rounded-lg bg-white p-2">{JSON.stringify({ input: t.args, output: t.result }, null, 2)}</pre>
+                    </details>
+                  ))}
+                </details>
+              )}
+              {m.running && (
+                <p role="status" className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-sm text-muted shadow-sm">
+                  <Loader2 size={14} className="animate-spin text-brand" aria-hidden />{m.running}…
+                </p>
+              )}
+              {m.content && (
+                <div className="max-w-full animate-rise space-y-3 break-words rounded-2xl rounded-bl-sm border border-orange-100 bg-white px-4 py-3 text-sm shadow-sm sm:max-w-[92%]">
+                  {offer.text && <Markdown text={offer.text} />}
+                  {offer.dishes.length > 0 && (
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {offer.dishes.map((d) => (
+                        <FoodCard key={d.dish_id} dish={d} disabled={busy} onOrder={() => send(`Order 1 ${d.name} from ${d.restaurant_name}`, d.dish_id)} />
+                      ))}
+                    </div>
+                  )}
+                  {canSpeak && !m.running && (
+                    <button className="flex cursor-pointer items-center gap-1 text-xs text-muted hover:text-ink" aria-pressed={speaking === i} onClick={() => readAloud(i, m.content)}>
+                      {speaking === i ? <><VolumeX size={14} aria-hidden />Stop</> : <><Volume2 size={14} aria-hidden />Read aloud</>}
+                    </button>
+                  )}
+                </div>
+              )}
+              {m.meta?.preview && !m.meta.order && (
+                <PreviewCard preview={m.meta.preview} superseded={i !== lastPreview} onPlaced={(o) => navigate(`/orders/${o.order_id}`)} />
+              )}
+              {m.meta?.order && <OrderTracker orderId={m.meta.order.order_id} />}
+            </div>
+          );
+        })}
         {error && (
-          <div className="card flex items-center justify-between gap-2 border-red-200 text-sm text-red-700">
+          <div role="alert" className="card flex flex-wrap items-center justify-between gap-2 border-red-200 text-sm text-red-700">
             <span>{error}</span>
-            {lastUser && <button className="btn-ghost" onClick={() => send(lastUser)}>Retry</button>}
+            {lastSent.current && <button className="btn-ghost" disabled={busy} onClick={() => send(lastSent.current!.text, lastSent.current!.dishId)}>Retry</button>}
           </div>
         )}
-        <div ref={bottom} />
       </div>
-      <form className="sticky bottom-0 space-y-1 bg-cream py-2" onSubmit={(e) => { e.preventDefault(); send(input); }}>
+
+      <form className="relative shrink-0 space-y-2 pb-2" onSubmit={(e) => { e.preventDefault(); send(input); }}>
+        {!atBottom && (
+          <button type="button" className="btn-ghost absolute -top-11 left-1/2 -translate-x-1/2 shadow-md" onClick={toBottom}><ArrowDown size={14} aria-hidden />Latest</button>
+        )}
+        {listening && (
+          <div role="status" className="flex items-center justify-between gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+            <span className="flex items-center gap-2">
+              <span className="relative flex size-3"><span className="absolute inline-flex size-full animate-ping rounded-full bg-error opacity-60" /><span className="relative size-3 rounded-full bg-error" /></span>
+              Listening… check the words before sending.
+            </span>
+            <span className="flex gap-2">
+              <button type="button" className="btn-ghost" onClick={() => voice.current?.stop()}><Check size={14} aria-hidden />Done</button>
+              <button type="button" className="btn-ghost" onClick={cancelVoice}><X size={14} aria-hidden />Cancel</button>
+            </span>
+          </div>
+        )}
         <div className="flex gap-2">
-          <input className="input" aria-label="Message Genie" placeholder={listening ? 'Listening…' : 'Order something…'} value={input} maxLength={1000} onChange={(e) => setInput(e.target.value)} />
-          {canListen && (
-            <button type="button" className={`btn-ghost ${listening ? '!bg-red-50 text-red-600' : ''}`} aria-label={listening ? 'Stop listening' : 'Speak'} onClick={toggleMic}>
-              {listening ? <MicOff size={18} /> : <Mic size={18} />}
-            </button>
-          )}
+          <input className="input min-w-0" aria-label="Message Genie" placeholder={listening ? 'Listening…' : 'Order something…'} value={input} maxLength={1000} onChange={(e) => setInput(e.target.value)} />
+          <button type="button" className="btn-ghost !min-h-11 !w-11 shrink-0 !p-0" disabled={!canListen || listening} onClick={startVoice}
+            aria-label={canListen ? 'Speak your order' : 'Voice input is not supported in this browser'} title={canListen ? 'Speak your order' : 'Voice input is not supported in this browser. Try Chrome or Edge.'}>
+            <Mic size={18} />
+          </button>
           {busy
-            ? <button type="button" className="btn" aria-label="Stop" onClick={() => abort.current?.abort()}><Square size={18} /></button>
-            : <button className="btn" aria-label="Send" disabled={!input.trim()}><Send size={18} /></button>}
+            ? <button type="button" className="btn !min-h-11 !w-11 shrink-0 !p-0" aria-label="Stop" onClick={() => abort.current?.abort()}><Square size={18} /></button>
+            : <button className="btn !min-h-11 !w-11 shrink-0 !p-0" aria-label="Send" disabled={!input.trim()}><Send size={18} /></button>}
         </div>
         {canSpeak && (
           <label className="flex items-center gap-1.5 text-xs text-muted">
-            <input type="checkbox" checked={autoSpeak} onChange={(e) => { setAutoSpeak(e.target.checked); localStorage.setItem('autoSpeak', e.target.checked ? '1' : '0'); }} />
+            <input type="checkbox" className="accent-brand-dark" checked={autoSpeak} onChange={(e) => { setAutoSpeak(e.target.checked); localStorage.setItem('autoSpeak', e.target.checked ? '1' : '0'); }} />
             Read replies aloud
           </label>
         )}

@@ -4,19 +4,27 @@ export const session = {
   clear: () => localStorage.removeItem('token'),
 };
 
+import { loginUrl } from './lib/redirect';
+
 export class ApiError extends Error {
   constructor(message: string, public code: string) { super(message); }
 }
 
 async function request(path: string, init: RequestInit = {}) {
   const token = session.get();
-  const res = await fetch(`/api${path}`, {
-    ...init,
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      ...init,
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    });
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') throw error;
+    throw new ApiError('Cannot reach the server. Check your connection and try again.', 'NETWORK');
+  }
   if (res.ok) return res;
   const body = await res.json().catch(() => null);
-  if (res.status === 401 && token) { session.clear(); location.assign('/login'); }
+  if (res.status === 401 && token) { session.clear(); location.assign(loginUrl(location.pathname + location.search, true)); }
   throw new ApiError(body?.error?.message ?? 'Request failed.', body?.error?.code ?? 'ERROR');
 }
 

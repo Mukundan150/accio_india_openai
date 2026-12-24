@@ -6,7 +6,9 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { config } from './config.js';
 import { db } from './database/db.js';
-import { createEvalUser, getProfile, login, logout, register, requireAuth, updateProfile } from './auth/auth.js';
+import {
+  createEvalUser, getProfile, login, logout, register, requestPasswordReset, requireAuth, resetPassword, supabaseEnabled, updateProfile,
+} from './auth/auth.js';
 import { getMenu, searchRestaurants } from './commerce/catalog.js';
 import { addToCart, clearCart, updateCartItem, viewCart } from './commerce/cart.js';
 import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder } from './commerce/orders.js';
@@ -60,6 +62,15 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
   app.post('/api/eval/token', limit(120), async (req, res) => void res.json(await createEvalUser(req.body)));
   app.post('/api/auth/register', limit(20), async (req, res) => void res.status(201).json(await register(req.body)));
   app.post('/api/auth/login', limit(20), async (req, res) => void res.json(await login(req.body)));
+
+  app.get('/api/auth/config', (_req, res) => void res.json({ password_reset: supabaseEnabled() }));
+  app.post('/api/auth/forgot', limit(5), async (req, res) => {
+    // The link target comes from configuration, never from request headers, which a caller can forge.
+    const origin = config.publicUrl || (config.production ? '' : `${req.protocol}://${req.get('host')}`);
+    await requestPasswordReset(req.body, origin);
+    res.json({ ok: true });
+  });
+  app.post('/api/auth/reset', limit(10), async (req, res) => { await resetPassword(req.body); res.json({ ok: true }); });
 
   app.post('/mcp', requireAuth, limit(240, true), handleMcp);
   app.all('/mcp', (_req, res) => void res.status(405).set('Allow', 'POST').json({
@@ -123,13 +134,15 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
   });
 
   api.post('/chat', limit(30, true), async (req, res) => {
-    const input = z.object({ message: z.string().trim().min(1).max(1000), conversation_id: z.uuid().optional() }).parse(req.body);
+    const input = z.object({
+      message: z.string().trim().min(1).max(1000), conversation_id: z.uuid().optional(), dish_id: z.string().max(10).optional(),
+    }).parse(req.body);
     const send = openStream(res);
     const abort = new AbortController();
     res.on('close', () => abort.abort());
     try {
       await chat({
-        userId: req.userId, token: req.token, message: input.message, conversationId: input.conversation_id, llm,
+        userId: req.userId, token: req.token, message: input.message, conversationId: input.conversation_id, dishId: input.dish_id, llm,
         mcpUrl: `http://127.0.0.1:${req.socket.localPort}/mcp`, emit: send, signal: abort.signal,
       });
     } catch (error) {

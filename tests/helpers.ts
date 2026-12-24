@@ -40,11 +40,11 @@ export async function startServer(llm: LlmProvider | null = null) {
   }
 
   /** Chat over SSE and collect the events. */
-  async function chat(token: string, message: string, conversation_id?: string) {
+  async function chat(token: string, message: string, conversation_id?: string, dish_id?: string) {
     const res = await fetch(`${base}/api/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ message, conversation_id }),
+      body: JSON.stringify({ message, conversation_id, dish_id }),
     });
     const events = (await res.text()).split('\n\n').filter((b) => b.startsWith('event:')).map((block) => {
       const [event, data] = block.split('\n');

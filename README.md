@@ -58,6 +58,9 @@ See [.env.example](.env.example). Keys are read by the server only; none reach t
 2. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` to use Supabase Auth.
    Without them, passwords are hashed with scrypt in the app's own table.
 3. Start the server (migrations and first seed run automatically).
+4. For password reset, set `PUBLIC_URL` (Render provides its own URL automatically), then in Supabase under
+   Authentication → URL Configuration add `<your URL>/reset-password` to the redirect URLs. Supabase's built-in
+   email sender is heavily rate limited; configure your own SMTP for real use.
 
 Checked on 23 December 2026 from India against a project in Sydney, through port 6543: schema and seed
 (120 restaurants, 3,000 dishes, repeatable), RLS on all 13 tables with nothing readable through the public key,
@@ -126,6 +129,9 @@ Illustrative of the designed flow, not a recorded model run:
   Above ₹2,000 needs a separate acknowledgement. No fees or taxes are modelled.
 - **Confirmation:** random, stored hashed, five minutes, single use, void if cart, price, profile or address changes.
 - **Closed restaurants:** `is_open` is authoritative. `open_hours` is shown but not enforced.
+- **Totals:** the order summary in chat is written by the server from the preview, never by the model.
+- **Removing items:** the model cannot empty, remove or replace cart items unless the message asks for it or
+  the user approves. A newer preview voids earlier ones.
 - **One city and one restaurant per cart.**
 - **ETA:** slowest dish's preparation time + Haversine distance at 22 km/h.
 
@@ -166,9 +172,10 @@ and the chat order 18 s. Browser sign-up on the live site was not part of these 
 ## Features and limitations
 
 Included: streaming chat with a live tool trace, voice input and read-aloud (browser support varies),
-English/Hindi/Hinglish, preference memory (view, disable, reset), time-of-day suggestions, live tracking in chat.
+English/Hindi/Hinglish, preference memory (view, disable, reset), time-of-day suggestions, live tracking in chat,
+dish cards with exact-dish ordering, two-step sign-up, password reset (with Supabase), mobile layouts.
 
-Limitations: no group ordering or payments; no dish photos (category emoji instead); Hindi quality depends on
+Limitations: no group ordering or payments; no dish photos (the dataset has none; original category illustrations instead); Hindi quality depends on
 the model; OpenAI-compatible providers reply without token streaming; the web session token is kept in
 `localStorage`; rate limits are per server instance.
 

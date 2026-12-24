@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { api, stream } from '../api';
+import Skeleton from './Skeleton';
 
 const STEPS = [
   ['PLACED', 'Order placed'], ['ACCEPTED', 'Restaurant accepted'], ['PREPARING', 'Preparing your food'],
@@ -34,8 +36,13 @@ export function useLiveOrder(orderId: string) {
 export default function OrderTracker({ orderId }: { orderId: string }) {
   const { order, setOrder, error } = useLiveOrder(orderId);
   const [cancelError, setCancelError] = useState('');
-  if (!order) return <div className="card text-sm text-muted">{error || 'Loading order…'}</div>;
+  if (!order) return error ? <div role="alert" className="card text-sm text-error">{error}</div> : <Skeleton rows={1} className="h-48" />;
   const reached = STEPS.findIndex(([s]) => s === order.status);
+
+  const time = (status: string) => {
+    const at = order.history.find((h: any) => h.status === status)?.at;
+    return at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '';
+  };
 
   const cancel = async () => {
     if (!confirm('Cancel this order?')) return;
@@ -44,10 +51,10 @@ export default function OrderTracker({ orderId }: { orderId: string }) {
   };
 
   return (
-    <div className="card space-y-3">
+    <div className="card animate-rise space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <a href={`/orders/${order.order_id}`} className="font-semibold hover:underline">{order.restaurant_name}</a>
+          <Link to={`/orders/${order.order_id}`} className="font-semibold hover:underline">{order.restaurant_name}</Link>
           <p className="text-xs text-muted">{order.order_id}</p>
         </div>
         <div className="text-right text-sm">
@@ -57,15 +64,19 @@ export default function OrderTracker({ orderId }: { orderId: string }) {
       </div>
       <ul className="text-sm">{order.items.map((i: any) => <li key={i.dish_id}>{i.quantity} × {i.name}</li>)}</ul>
       {order.status === 'CANCELLED' ? (
-        <p className="font-semibold text-red-600">Cancelled</p>
+        <p className="font-semibold text-error">Cancelled {time('CANCELLED')}</p>
       ) : (
-        <ol className="space-y-1.5">
+        <ol aria-label="Order status">
           {STEPS.map(([status, label], i) => (
-            <li key={status} className={`flex items-center gap-2 text-sm ${i > reached ? 'text-muted' : ''}`}>
-              <span className={`grid size-5 place-items-center rounded-full ${i <= reached ? 'bg-green-600 text-white' : 'border border-gray-300'}`}>
-                {i <= reached && <Check size={12} />}
-              </span>
-              <span className={i === reached ? 'font-semibold' : ''}>{label}</span>
+            <li key={status} aria-current={i === reached ? 'step' : undefined} className={`flex gap-3 text-sm ${i > reached ? 'text-muted' : ''}`}>
+              <div className="flex flex-col items-center">
+                <span className={`grid size-6 place-items-center rounded-full transition-colors duration-500 ${i <= reached ? 'bg-success text-white' : 'border border-gray-300 bg-white'}`}>
+                  {i <= reached && <Check size={14} aria-label="Done" />}
+                </span>
+                {i < STEPS.length - 1 && <span className={`h-5 w-0.5 transition-colors duration-500 ${i < reached ? 'bg-success' : 'bg-gray-200'}`} />}
+              </div>
+              <span className={`flex-1 ${i === reached ? 'font-semibold' : ''}`}>{label}</span>
+              <span className="text-xs text-muted">{i <= reached ? time(status) : ''}</span>
             </li>
           ))}
         </ol>

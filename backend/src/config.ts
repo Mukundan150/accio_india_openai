@@ -12,7 +12,7 @@ export const config = {
     anonKey: process.env.SUPABASE_ANON_KEY || '',
     serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
   },
-  publicUrl: process.env.PUBLIC_URL || '',
+  publicUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '', // Render sets the latter
   corsOrigins: (process.env.CORS_ORIGINS || '').split(',').filter(Boolean),
   speedKmph: num(process.env.DELIVERY_SPEED_KMPH, 22),
   orderStepSeconds: num(process.env.ORDER_STEP_SECONDS, 20),

@@ -1,16 +1,31 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, cartChanged } from '../api';
+import { useCart } from '../cart';
 
 /** The exact server-computed preview. Confirming here sends this preview's confirmation id. */
-export default function PreviewCard({ preview, onPlaced }: { preview: any; onPlaced?: (order: any) => void }) {
+export default function PreviewCard({ preview, onPlaced, superseded }: { preview: any; onPlaced?: (order: any) => void; superseded?: boolean }) {
+  const { cart } = useCart();
   const [highOk, setHighOk] = useState(false);
   const [overOk, setOverOk] = useState(false);
   const [state, setState] = useState<'open' | 'placing' | 'placed'>('open');
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<{ code: string; message: string } | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const expiry = Date.parse(preview.expires_at);
+  useEffect(() => {
+    if (now >= expiry) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(expiry - now, 30_000));
+    return () => clearTimeout(timer);
+  }, [now, expiry]);
+
+  // The server is the authority (it rejects stale ids); this only stops the button from inviting a failure.
+  const invalid = !preview.confirmation_id ? 'This is an earlier preview.'
+    : now >= expiry || failure?.code === 'CONFIRMATION_EXPIRED' ? 'This preview has expired. Preview the order again.'
+    : superseded || (cart && cart.version > preview.cart_version) || failure?.code === 'CART_CHANGED' || failure?.code === 'CONFIRMATION_INVALID'
+      ? 'Replaced by a newer cart or preview.' : '';
   const blocked = (preview.requires_high_value_ack && !highOk) || (preview.requires_over_budget_ack && !overOk);
 
   const place = async () => {
-    setState('placing');
+    setState('placing'); setFailure(null);
     try {
       const order = await api('/orders/place', 'POST', {
         confirmation_id: preview.confirmation_id, acknowledge_high_value: highOk, acknowledge_over_budget: overOk,
@@ -18,12 +33,12 @@ export default function PreviewCard({ preview, onPlaced }: { preview: any; onPla
       setState('placed');
       cartChanged();
       onPlaced?.(order);
-    } catch (e) { setError((e as Error).message); setState('open'); }
+    } catch (e: any) { setFailure({ code: e.code, message: e.message }); setState('open'); }
   };
 
   return (
-    <div className="card space-y-2 border-brand text-sm">
-      <p className="font-semibold">Order preview · {preview.restaurant?.name}</p>
+    <section aria-label="Order preview" className={`animate-rise space-y-2 rounded-2xl border bg-white p-4 text-sm shadow-sm ${invalid && state !== 'placed' ? 'border-gray-200 opacity-70' : 'border-brand'}`}>
+      <p className="flex justify-between gap-2 font-semibold"><span>Order preview · {preview.restaurant?.name}</span></p>
       <ul className="divide-y divide-orange-50">
         {preview.items.map((i: any) => (
           <li key={i.dish_id} className="flex justify-between gap-2 py-1">
@@ -34,7 +49,9 @@ export default function PreviewCard({ preview, onPlaced }: { preview: any; onPla
       </ul>
       <p className="flex justify-between text-base font-bold"><span>Total</span><span>₹{preview.total}</span></p>
       <p className="text-xs text-muted">Deliver to {preview.address} · about {preview.eta.eta_minutes} min (estimate)</p>
-      {preview.confirmation_id && state !== 'placed' && (
+      {state === 'placed' ? <p className="font-semibold text-green-700">Order placed.</p> : invalid ? (
+        <p className="rounded-lg bg-gray-100 px-2 py-1 text-xs text-muted">{invalid}</p>
+      ) : (
         <>
           {preview.requires_high_value_ack && (
             <label className="flex gap-2"><input type="checkbox" checked={highOk} onChange={(e) => setHighOk(e.target.checked)} />
@@ -47,11 +64,10 @@ export default function PreviewCard({ preview, onPlaced }: { preview: any; onPla
           <button className="btn w-full" disabled={blocked || state === 'placing'} onClick={place}>
             {state === 'placing' ? 'Placing…' : `Confirm and place ₹${preview.total}`}
           </button>
-          <p className="text-xs text-muted">Valid until {new Date(preview.expires_at).toLocaleTimeString()}.</p>
+          <p className="text-xs text-muted">Valid until {new Date(expiry).toLocaleTimeString()}.</p>
         </>
       )}
-      {state === 'placed' && <p className="font-semibold text-green-600">Order placed.</p>}
-      {error && <p className="text-red-600">{error}</p>}
-    </div>
+      {failure && !invalid && <p className="text-error" role="alert">{failure.message}</p>}
+    </section>
   );
 }

@@ -8,8 +8,8 @@ export default function McpGuide() {
   if (!info) return <p className="text-sm text-muted">Loading…</p>;
   const block = (text: string) => <pre className="overflow-x-auto rounded-xl bg-ink p-3 text-xs text-white">{text}</pre>;
   return (
-    <div className="max-w-3xl space-y-4 text-sm">
-      <h1 className="text-2xl font-bold">Connect your AI assistant (MCP)</h1>
+    <div className="mx-auto max-w-3xl space-y-4 text-sm">
+      <h1 className="title">Connect your AI assistant (MCP)</h1>
       <p>Endpoint (Streamable HTTP): <code className="chip">{info.url}</code></p>
       <section className="card space-y-2">
         <h2 className="font-bold">1. Get a bearer token</h2>

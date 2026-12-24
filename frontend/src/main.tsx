@@ -1,9 +1,13 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Menu as MenuIcon, ShoppingBag, X } from 'lucide-react';
+import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Compass, LogOut, Menu as MenuIcon, MessageSquare, PanelLeftClose, PanelLeftOpen, Plug, Plus, Receipt, ShoppingBag, User, X,
+} from 'lucide-react';
 import { api, session } from './api';
-import Auth from './pages/Auth';
+import { CartProvider, useCart } from './cart';
+import { loginUrl, safeNext } from './lib/redirect';
+import Auth, { ResetPassword } from './pages/Auth';
 import Chat from './pages/Chat';
 import { Explore, Menu } from './pages/Explore';
 import { OrderDetail, Orders } from './pages/Orders';
@@ -12,78 +16,150 @@ import McpGuide from './pages/McpGuide';
 import CartPanel from './components/CartPanel';
 import './index.css';
 
-function Layout() {
-  const [nav, setNav] = useState(false);
-  const [cartOpen, setCartOpen] = useState(false);
-  const [chats, setChats] = useState<any[]>([]);
-  const { pathname } = useLocation();
+const LINKS = [
+  ['/explore', 'Explore restaurants', Compass], ['/cart', 'My cart', ShoppingBag], ['/orders', 'My orders', Receipt],
+  ['/profile', 'Profile & preferences', User], ['/mcp-guide', 'Connect via MCP', Plug],
+] as const;
 
+/** A sheet over the page on small screens. A modal dialog keeps keyboard focus inside; Escape and the backdrop close it. */
+function Drawer({ label, side, onClose, children }: { label: string; side: 'left' | 'bottom'; onClose: () => void; children: React.ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const load = () => api('/conversations').then(setChats).catch(() => {});
-    load();
-    window.addEventListener('conversations-changed', load);
-    return () => window.removeEventListener('conversations-changed', load);
+    const opener = document.activeElement as HTMLElement | null;
+    const element = dialog.current!;
+    element.showModal();
+    return () => { element.close(); opener?.focus(); };
   }, []);
-  useEffect(() => { setNav(false); setCartOpen(false); }, [pathname]);
+  return (
+    <dialog ref={dialog} aria-label={label} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => e.target === e.currentTarget && onClose()}
+      className={`fixed m-0 max-w-none animate-rise overflow-y-auto border-0 bg-cream p-0 text-ink shadow-2xl backdrop:bg-black/40 ${side === 'left' ? 'inset-y-0 left-0 h-dvh max-h-none w-72 max-w-[85vw]' : 'inset-x-0 bottom-0 top-auto max-h-[85dvh] w-full rounded-t-2xl'}`}>
+      <div className="p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="font-bold">{label}</h2>
+          <button className="grid size-10 cursor-pointer place-items-center" aria-label={`Close ${label.toLowerCase()}`} onClick={onClose}><X size={18} /></button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
 
+function Sidebar({ collapsed, chats, name }: { collapsed: boolean; chats: any[]; name: string }) {
+  const navigate = useNavigate();
   const logout = async () => {
     await api('/auth/logout', 'POST', {}).catch(() => {});
     session.clear();
     location.assign('/login');
   };
-  const link = ({ isActive }: { isActive: boolean }) => `block rounded-lg px-3 py-1.5 ${isActive ? 'bg-orange-100 font-semibold' : 'hover:bg-orange-50'}`;
+  const link = ({ isActive }: { isActive: boolean }) =>
+    `flex min-h-10 items-center gap-2.5 rounded-xl px-3 ${isActive ? 'bg-orange-100 font-semibold text-brand-dark' : 'hover:bg-orange-50'} ${collapsed ? 'justify-center' : ''}`;
+  return (
+    <nav aria-label="Main" className="flex h-full min-h-0 flex-col gap-1 text-sm">
+      <button className="btn mb-2 w-full" aria-label="New chat" onClick={() => navigate('/', { state: { fresh: Date.now() } })}>
+        <Plus size={16} aria-hidden />{!collapsed && 'New chat'}
+      </button>
+      {LINKS.map(([to, label, Icon]) => (
+        <NavLink key={to} className={link} to={to} title={label} aria-label={label}><Icon size={18} aria-hidden />{!collapsed && label}</NavLink>
+      ))}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {!collapsed && chats.length > 0 && <p className="label mt-3 px-3">Recent conversations</p>}
+        {!collapsed && chats.map((c) => (
+          <NavLink key={c.id} className={link} to={`/chat/${c.id}`} title={c.title}>
+            <MessageSquare size={14} className="shrink-0" aria-hidden /><span className="truncate">{c.title}</span>
+          </NavLink>
+        ))}
+      </div>
+      <div className="border-t border-orange-100 pt-2">
+        {!collapsed && name && <p className="truncate px-3 text-xs text-muted">Signed in as {name}</p>}
+        <button className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 hover:bg-orange-50" aria-label="Log out" onClick={logout}>
+          <LogOut size={18} aria-hidden />{!collapsed && 'Log out'}
+        </button>
+      </div>
+    </nav>
+  );
+}
+
+function Layout() {
+  const [nav, setNav] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(localStorage.getItem('sidebar') === 'collapsed');
+  const [chats, setChats] = useState<any[]>([]);
+  const [name, setName] = useState('');
+  const { pathname, state } = useLocation();
+  const { cart } = useCart();
+  const count = cart?.items.reduce((n: number, i: any) => n + i.quantity, 0) ?? 0;
+
+  useEffect(() => {
+    const load = () => api('/conversations').then(setChats).catch(() => {});
+    load();
+    api('/profile').then((p) => setName(p.full_name || p.email || '')).catch(() => {});
+    window.addEventListener('conversations-changed', load);
+    return () => window.removeEventListener('conversations-changed', load);
+  }, []);
+  useEffect(() => { setNav(false); setCartOpen(false); }, [pathname, state]);
+  const toggle = () => { localStorage.setItem('sidebar', collapsed ? 'open' : 'collapsed'); setCollapsed(!collapsed); };
+  const logo = <Link to="/" className="font-bold">🧞 Twiggy <span className="text-brand-dark">Genie</span></Link>;
+  const chatPage = pathname === '/' || pathname.startsWith('/chat/');
 
   return (
     <div className="flex h-dvh flex-col lg:flex-row">
-      <header className="flex items-center justify-between border-b border-orange-100 bg-white p-3 lg:hidden">
-        <button aria-label="Menu" onClick={() => setNav(!nav)}>{nav ? <X /> : <MenuIcon />}</button>
-        <Link to="/" className="font-bold">🧞 Twiggy Genie</Link>
-        <button aria-label="Cart" onClick={() => setCartOpen(!cartOpen)}><ShoppingBag /></button>
+      <header className="flex items-center justify-between border-b border-orange-100 bg-white px-2 py-1 lg:hidden">
+        <button className="grid size-11 cursor-pointer place-items-center" aria-label="Open menu" onClick={() => setNav(true)}><MenuIcon /></button>
+        {logo}
+        <button className="relative grid size-11 cursor-pointer place-items-center" aria-label={`Open cart, ${count} items`} onClick={() => setCartOpen(true)}>
+          <ShoppingBag />{count > 0 && <span className="absolute right-0 top-0 rounded-full bg-brand-dark px-1.5 text-[11px] font-bold text-white">{count}</span>}
+        </button>
       </header>
-      <nav className={`${nav ? 'block' : 'hidden'} overflow-y-auto border-r border-orange-100 bg-white p-3 text-sm lg:block lg:w-56 lg:shrink-0`}>
-        <Link to="/" className="mb-3 hidden text-lg font-bold lg:block">🧞 Twiggy <span className="text-brand-dark">Genie</span></Link>
-        <a href="/" className="btn mb-3 w-full">New chat</a>
-        <NavLink className={link} to="/explore">Explore restaurants</NavLink>
-        <NavLink className={link} to="/cart">Cart</NavLink>
-        <NavLink className={link} to="/orders">Orders</NavLink>
-        <NavLink className={link} to="/profile">Profile & preferences</NavLink>
-        <NavLink className={link} to="/mcp-guide">Connect via MCP</NavLink>
-        <button className="block w-full rounded-lg px-3 py-1.5 text-left hover:bg-orange-50" onClick={logout}>Log out</button>
-        {chats.length > 0 && <p className="label mt-4 px-3">Recent chats</p>}
-        {chats.map((c) => <NavLink key={c.id} className={link} to={`/chat/${c.id}`}><span className="line-clamp-1">{c.title}</span></NavLink>)}
-      </nav>
-      <main className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className={`hidden shrink-0 flex-col border-r border-orange-100 bg-white p-3 transition-[width] lg:flex ${collapsed ? 'w-[4.5rem]' : 'w-64'}`}>
+        <div className="mb-3 flex items-center justify-between">
+          {!collapsed && <span className="text-lg">{logo}</span>}
+          <button className="grid size-10 cursor-pointer place-items-center text-muted" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggle}>
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+        </div>
+        <div className="min-h-0 flex-1"><Sidebar collapsed={collapsed} chats={chats} name={name} /></div>
+      </div>
+      {nav && <Drawer label="Menu" side="left" onClose={() => setNav(false)}><div className="h-[calc(100dvh-5rem)]"><Sidebar collapsed={false} chats={chats} name={name} /></div></Drawer>}
+      <main className={`min-h-0 min-w-0 flex-1 px-3 sm:px-5 ${chatPage ? 'flex flex-col' : 'overflow-y-auto py-4'}`}>
         <Routes>
           <Route path="/" element={<Chat />} />
           <Route path="/chat/:id" element={<Chat />} />
           <Route path="/explore" element={<Explore />} />
           <Route path="/restaurants/:id" element={<Menu />} />
-          <Route path="/cart" element={<div className="max-w-xl"><h1 className="mb-3 text-2xl font-bold">Your cart</h1><CartPanel /></div>} />
+          <Route path="/cart" element={<div className="mx-auto max-w-xl"><h1 className="title mb-3">My cart</h1><CartPanel /></div>} />
           <Route path="/orders" element={<Orders />} />
           <Route path="/orders/:id" element={<OrderDetail />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/mcp-guide" element={<McpGuide />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
+        {/* Floating summary: visible wherever the side panel is not. */}
+        {count > 0 && pathname !== '/cart' && (
+          <button className={`btn z-10 shrink-0 justify-between xl:hidden ${chatPage ? 'mb-2 w-full' : 'sticky bottom-0 w-full'}`} onClick={() => setCartOpen(true)}>
+            <span>{count} item{count > 1 ? 's' : ''} · ₹{cart.total}</span><span>View cart</span>
+          </button>
+        )}
       </main>
       {pathname !== '/cart' && (
-        <aside className={`${cartOpen ? 'fixed inset-x-0 bottom-0 max-h-[75dvh] rounded-t-2xl border-t shadow-2xl' : 'hidden'} overflow-y-auto border-orange-200 bg-cream p-3 lg:static lg:block lg:max-h-none lg:w-80 lg:shrink-0 lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none`}>
-          <div className="mb-2 flex justify-between"><h2 className="font-bold">Your cart</h2>
-            <button className="lg:hidden" aria-label="Close cart" onClick={() => setCartOpen(false)}><X size={18} /></button></div>
-          <CartPanel />
+        <aside aria-label="Cart" className="hidden w-80 shrink-0 overflow-y-auto border-l border-orange-100 p-3 xl:block">
+          <h2 className="mb-2 font-bold">Your cart</h2><CartPanel />
         </aside>
       )}
+      {cartOpen && <Drawer label="Your cart" side="bottom" onClose={() => setCartOpen(false)}><CartPanel /></Drawer>}
     </div>
   );
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <BrowserRouter>
-      <Routes>
-        <Route path="/login" element={session.get() ? <Navigate to="/" /> : <Auth />} />
-        <Route path="*" element={session.get() ? <Layout /> : <Navigate to="/login" />} />
-      </Routes>
-    </BrowserRouter>
-  </StrictMode>,
-);
+function Root() {
+  const { pathname, search } = useLocation();
+  const signedIn = Boolean(session.get());
+  return (
+    <Routes>
+      <Route path="/login" element={signedIn ? <Navigate to={safeNext(new URLSearchParams(search).get('next'))} /> : <Auth />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="*" element={signedIn ? <CartProvider><Layout /></CartProvider> : <Navigate to={loginUrl(pathname + search)} />} />
+    </Routes>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><Root /></BrowserRouter></StrictMode>);
