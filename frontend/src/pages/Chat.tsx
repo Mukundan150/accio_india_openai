@@ -152,7 +152,7 @@ export default function Chat() {
           <button type="button" className="btn-ghost" onClick={() => navigate('/', { state: { fresh: Date.now() } })}><Plus size={14} aria-hidden />New chat</button>
         )}
       </header>
-      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 space-y-5 overflow-y-auto py-4">
+      <div ref={scroller} onScroll={onScroll} className="relative min-h-0 flex-1 space-y-5 overflow-y-auto py-4">
         {loading && <Skeleton rows={3} className="h-16" />}
         {!loading && messages.length === 0 && !id && (
           <div className="animate-rise space-y-4">

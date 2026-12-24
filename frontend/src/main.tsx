@@ -68,7 +68,7 @@ function Sidebar({ collapsed, chats, name }: { collapsed: boolean; chats: any[];
       {LINKS.map(([to, label, Icon]) => (
         <NavLink key={to} className={link} to={to} title={label} aria-label={label}><Icon size={18} aria-hidden />{!collapsed && label}</NavLink>
       ))}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         {!collapsed && chats.length > 0 && <p className="label mt-3 px-3">Recent conversations</p>}
         {!collapsed && chats.map((c) => (
           <NavLink key={c.id} className={link} to={`/chat/${c.id}`} title={c.title}>
@@ -110,7 +110,7 @@ function Layout() {
   const chatPage = pathname === '/' || pathname.startsWith('/chat/');
 
   return (
-    <div className="flex h-dvh flex-col lg:flex-row">
+    <div className="flex h-dvh flex-col overflow-hidden lg:flex-row">
       <a href="#main" className="sr-only z-40 rounded-xl bg-white px-4 py-2 font-semibold focus:not-sr-only focus:absolute focus:left-2 focus:top-2">Skip to content</a>
       <header className="flex items-center justify-between border-b border-orange-100 bg-white px-2 py-1 lg:hidden">
         <button className="grid size-11 cursor-pointer place-items-center" aria-label="Open menu" onClick={() => setNav(true)}><MenuIcon /></button>
@@ -129,7 +129,7 @@ function Layout() {
         <div className="min-h-0 flex-1"><Sidebar collapsed={collapsed} chats={chats} name={name} /></div>
       </div>
       {nav && <Drawer label="Menu" side="left" onClose={() => setNav(false)}><div className="h-[calc(100dvh-5rem)]"><Sidebar collapsed={false} chats={chats} name={name} /></div></Drawer>}
-      <main id="main" tabIndex={-1} className={`min-h-0 min-w-0 flex-1 px-3 sm:px-5 ${chatPage ? 'flex flex-col' : 'overflow-y-auto py-4'}`}>
+      <main id="main" tabIndex={-1} className={`relative min-h-0 min-w-0 flex-1 px-3 sm:px-5 ${chatPage ? 'flex flex-col' : 'overflow-y-auto py-4'}`}>
         <Suspense fallback={<Skeleton rows={3} />}>
         <Routes>
           <Route path="/" element={<Chat />} />
@@ -153,7 +153,7 @@ function Layout() {
         )}
       </main>
       {pathname !== '/cart' && (
-        <aside aria-label="Cart" className="hidden w-80 shrink-0 overflow-y-auto border-l border-orange-100 p-3 xl:block">
+        <aside aria-label="Cart" className="relative hidden w-80 shrink-0 overflow-y-auto border-l border-orange-100 p-3 xl:block">
           <h2 className="mb-2 font-bold">Your cart</h2><CartPanel />
         </aside>
       )}
