@@ -51,7 +51,7 @@ export default function CartPanel() {
         <ul className="space-y-3">
           {cart.items.map((i: any) => (
             <li key={i.dish_id} className="flex gap-2 text-sm">
-              <FoodArt name={i.name} className="size-11" />
+              <FoodArt name={i.name} className="size-14 rounded-xl" />
               <div className="min-w-0 flex-1">
                 <div className="flex justify-between gap-2"><span className="font-medium">{i.name}</span><span className="font-semibold">₹{i.line_total}</span></div>
                 <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
@@ -68,9 +68,10 @@ export default function CartPanel() {
             </li>
           ))}
         </ul>
-        <dl className="space-y-1 border-t border-orange-100 pt-2 text-sm">
+        <div className="sticky -bottom-3 z-10 -mx-4 -mb-4 space-y-3 rounded-b-2xl border-t border-orange-100 bg-white p-4">
+        <dl className="space-y-1 text-sm">
           <div className="flex justify-between text-muted"><dt>Subtotal</dt><dd>₹{cart.total}</dd></div>
-          <div className="flex justify-between text-base font-bold"><dt>Total</dt><dd>₹{cart.total}</dd></div>
+          <div className="flex justify-between text-lg font-bold"><dt>Total</dt><dd>₹{cart.total}</dd></div>
         </dl>
         <p className="text-xs text-muted">This demo has no delivery fee or taxes.</p>
         {cart.warning && <p className="text-xs text-error">{cart.warning}</p>}
@@ -79,6 +80,7 @@ export default function CartPanel() {
             {busy === 'preview' ? 'Preparing…' : 'Preview order'}
           </button>
           <button className="btn-ghost" disabled={busy !== ''} onClick={() => confirm('Remove everything from your cart?') && run('empty', async () => { await api('/cart', 'DELETE'); await reload(); })}>Empty</button>
+        </div>
         </div>
       </div>
       {preview && <PreviewCard preview={preview} onPlaced={(o) => navigate(`/orders/${o.order_id}`)} />}

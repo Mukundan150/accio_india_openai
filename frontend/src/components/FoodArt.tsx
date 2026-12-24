@@ -1,4 +1,12 @@
-/** Original flat illustrations, one per dish category. The dataset has no photos, so none are pretended. */
+import { useState } from 'react';
+import manifest from '../photos.json';
+
+/**
+ * A representative photo for the dish where an openly licensed one is bundled, else a drawing of its category.
+ * The dataset has no photos, so these never claim to show a restaurant's own food.
+ */
+export const PHOTOS = manifest as Record<string, { src: string; title: string; author: string; licence: string; licenceUrl: string; page: string }>;
+const baseName = (name: string) => name.replace(/\s*\((Regular|Large|Special|Combo)\)$/, '');
 const KINDS: [RegExp, Kind][] = [
   [/biryani|rice|khichdi/i, 'rice'], [/dosa|paratha|bhature|roll/i, 'flat'], [/idli|vada|upma/i, 'steamed'],
   [/noodle|manchurian|kung pao|chilli/i, 'noodles'], [/salad|sprout|quinoa|bowl|thali/i, 'salad'],
@@ -20,9 +28,15 @@ const ART: Record<Kind, React.ReactNode> = {
   curry: <><ellipse cx="32" cy="35" rx="19" ry="7" fill="#ea580c" /><g fill="#fff7ed"><rect x="22" y="30" width="7" height="7" rx="2" /><rect x="35" y="32" width="7" height="7" rx="2" /></g><circle cx="33" cy="31" r="2.5" fill="#16a34a" /></>,
 };
 
-export default function FoodArt({ name, className = 'size-16' }: { name: string; className?: string }) {
+export default function FoodArt({ name, className = 'size-16 rounded-xl' }: { name: string; className?: string }) {
+  const [broken, setBroken] = useState('');
+  const photo = PHOTOS[baseName(name)];
+  if (photo && broken !== photo.src) {
+    return <img src={photo.src} alt="" title="Representative photo" loading="lazy" decoding="async" width={330} height={220}
+      onError={() => setBroken(photo.src)} className={`shrink-0 bg-orange-50 object-cover ${className}`} />;
+  }
   return (
-    <svg viewBox="0 0 64 64" className={`shrink-0 rounded-xl bg-orange-50 ${className}`} aria-hidden="true">
+    <svg viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet" className={`shrink-0 bg-orange-50 ${className}`} aria-hidden="true">
       {ART[foodKind(name)]}
       <path d="M8 38h48c-2 10-12 16-24 16S10 48 8 38z" fill="#c2410c" />
     </svg>

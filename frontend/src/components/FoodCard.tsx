@@ -33,20 +33,24 @@ export default function FoodCard({ dish, restaurant, note, onOrder, disabled }: 
   const inCart = useCart().cart?.items.find((i: any) => i.dish_id === dish.dish_id)?.quantity;
   return (
     <article className="flex animate-rise flex-col gap-2 rounded-2xl border border-orange-100 bg-white p-3 text-sm whitespace-normal shadow-sm transition hover:shadow-md">
-      <div className="flex gap-3">
-        <FoodArt name={dish.name} />
-        <div className="min-w-0 flex-1">
+      <div className="relative -mx-3 -mt-3">
+        <FoodArt name={dish.name} className="aspect-[16/9] w-full rounded-t-2xl" />
+        <span className="absolute bottom-2 left-2 rounded-lg bg-white"><DietBadge type={dish.veg_type} jain={dish.jain_friendly} /></span>
+      </div>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
           <h3 className="font-semibold leading-snug">{dish.name}</h3>
           {from && <p className="truncate text-xs text-muted">{from}</p>}
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
-            <DietBadge type={dish.veg_type} jain={dish.jain_friendly} />
-            <span className="flex items-center gap-0.5"><Star size={12} aria-label="Rating" />{dish.rating}</span>
-            <span className="flex items-center gap-0.5"><Clock size={12} aria-label="Delivery" />{dish.eta_minutes} min</span>
-            <span className="flex items-center gap-0.5"><Flame size={12} aria-label="Spice" />{dish.spice_level}/5</span>
-          </p>
         </div>
-        <p className="font-bold">₹{dish.price}</p>
+        <p className="text-base font-bold">₹{dish.price}</p>
       </div>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+        <span className="flex items-center gap-1"><Star size={13} className="fill-amber-400 text-amber-500" aria-hidden />{dish.rating}<span className="sr-only"> rating</span></span>
+        <span className="flex items-center gap-1"><Clock size={13} aria-hidden />{dish.eta_minutes} min</span>
+        <span role="img" aria-label={`Spice ${dish.spice_level} of 5`} title={`Spice ${dish.spice_level} of 5`} className="flex">
+          {[1, 2, 3, 4, 5].map((n) => <Flame key={n} size={13} aria-hidden className={n <= dish.spice_level ? 'fill-orange-400 text-orange-600' : 'text-gray-300'} />)}
+        </span>
+      </p>
       <p className="text-xs text-muted">{dish.allergens.length ? `Contains ${dish.allergens.join(', ').replaceAll('_', ' ')}` : 'No listed allergens'}</p>
       {note && <p className="chip self-start">{note}</p>}
       {inCart && <p className="chip self-start">{inCart} already in your cart</p>}

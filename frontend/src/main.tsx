@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useRef, useState } from 'react';
+import { StrictMode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -9,12 +9,19 @@ import { CartProvider, useCart } from './cart';
 import { loginUrl, safeNext } from './lib/redirect';
 import Auth, { ResetPassword } from './pages/Auth';
 import Chat from './pages/Chat';
-import { Explore, Menu } from './pages/Explore';
-import { OrderDetail, Orders } from './pages/Orders';
-import Profile from './pages/Profile';
-import McpGuide from './pages/McpGuide';
 import CartPanel from './components/CartPanel';
+import { PHOTOS } from './components/FoodArt';
+import Skeleton from './components/Skeleton';
 import './index.css';
+
+// Loaded when first visited, so the chat opens sooner.
+const Explore = lazy(() => import('./pages/Explore').then((m) => ({ default: m.Explore })));
+const Menu = lazy(() => import('./pages/Explore').then((m) => ({ default: m.Menu })));
+const Orders = lazy(() => import('./pages/Orders').then((m) => ({ default: m.Orders })));
+const OrderDetail = lazy(() => import('./pages/Orders').then((m) => ({ default: m.OrderDetail })));
+const Profile = lazy(() => import('./pages/Profile'));
+const McpGuide = lazy(() => import('./pages/McpGuide'));
+const Credits = lazy(() => import('./pages/Credits'));
 
 const LINKS = [
   ['/explore', 'Explore restaurants', Compass], ['/cart', 'My cart', ShoppingBag], ['/orders', 'My orders', Receipt],
@@ -70,6 +77,7 @@ function Sidebar({ collapsed, chats, name }: { collapsed: boolean; chats: any[];
         ))}
       </div>
       <div className="border-t border-orange-100 pt-2">
+        {!collapsed && Object.keys(PHOTOS).length > 0 && <Link to="/credits" className="block px-3 py-1 text-xs text-muted underline">Photo credits</Link>}
         {!collapsed && name && <p className="truncate px-3 text-xs text-muted">Signed in as {name}</p>}
         <button className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 hover:bg-orange-50" aria-label="Log out" onClick={logout}>
           <LogOut size={18} aria-hidden />{!collapsed && 'Log out'}
@@ -103,6 +111,7 @@ function Layout() {
 
   return (
     <div className="flex h-dvh flex-col lg:flex-row">
+      <a href="#main" className="sr-only z-40 rounded-xl bg-white px-4 py-2 font-semibold focus:not-sr-only focus:absolute focus:left-2 focus:top-2">Skip to content</a>
       <header className="flex items-center justify-between border-b border-orange-100 bg-white px-2 py-1 lg:hidden">
         <button className="grid size-11 cursor-pointer place-items-center" aria-label="Open menu" onClick={() => setNav(true)}><MenuIcon /></button>
         {logo}
@@ -120,7 +129,8 @@ function Layout() {
         <div className="min-h-0 flex-1"><Sidebar collapsed={collapsed} chats={chats} name={name} /></div>
       </div>
       {nav && <Drawer label="Menu" side="left" onClose={() => setNav(false)}><div className="h-[calc(100dvh-5rem)]"><Sidebar collapsed={false} chats={chats} name={name} /></div></Drawer>}
-      <main className={`min-h-0 min-w-0 flex-1 px-3 sm:px-5 ${chatPage ? 'flex flex-col' : 'overflow-y-auto py-4'}`}>
+      <main id="main" tabIndex={-1} className={`min-h-0 min-w-0 flex-1 px-3 sm:px-5 ${chatPage ? 'flex flex-col' : 'overflow-y-auto py-4'}`}>
+        <Suspense fallback={<Skeleton rows={3} />}>
         <Routes>
           <Route path="/" element={<Chat />} />
           <Route path="/chat/:id" element={<Chat />} />
@@ -131,8 +141,10 @@ function Layout() {
           <Route path="/orders/:id" element={<OrderDetail />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/mcp-guide" element={<McpGuide />} />
+          <Route path="/credits" element={<Credits />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
+        </Suspense>
         {/* Floating summary: visible wherever the side panel is not. */}
         {count > 0 && pathname !== '/cart' && (
           <button className={`btn z-10 shrink-0 justify-between xl:hidden ${chatPage ? 'mb-2 w-full' : 'sticky bottom-0 w-full'}`} onClick={() => setCartOpen(true)}>

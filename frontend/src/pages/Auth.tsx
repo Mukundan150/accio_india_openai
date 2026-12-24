@@ -14,7 +14,7 @@ function Shell({ children }: { children: ReactNode }) {
           <h2 className="max-w-md text-4xl font-bold leading-tight">Say what you're craving. Genie does the rest.</h2>
           <p className="mt-3 max-w-md text-orange-100">Order by chat or voice, in English, Hindi or Hinglish. Your diet, allergies and budget are always respected, and nothing is ordered until you approve it.</p>
           <div className="mt-8 grid max-w-md grid-cols-4 gap-3">
-            {['Masala Dosa', 'Veg Biryani', 'Noodles', 'Pav Bhaji', 'Gulab Jamun', 'Idli', 'Paneer Curry', 'Salad'].map((n) => <FoodArt key={n} name={n} className="aspect-square w-full" />)}
+            {['Masala Dosa', 'Hyderabadi Chicken Biryani', 'Veg Hakka Noodles', 'Pav Bhaji', 'Gulab Jamun', 'Idli Sambar', 'Paneer Butter Masala', 'Paneer Tikka Salad'].map((n) => <FoodArt key={n} name={n} className="aspect-square w-full rounded-2xl" />)}
           </div>
         </div>
         <p className="text-sm text-orange-100">A demo app: no real food or payments.</p>
@@ -29,17 +29,20 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function Password({ label, autoComplete }: { label: string; autoComplete: string }) {
+const FieldError = ({ id, text }: { id: string; text?: string }) => (text ? <p id={id} className="mt-1 text-xs font-semibold text-error">{text}</p> : null);
+
+function Password({ label, autoComplete, error }: { label: string; autoComplete: string; error?: string }) {
   const [shown, setShown] = useState(false);
   return (
     <div>
       <label className="label" htmlFor="password">{label}</label>
       <div className="relative">
-        <input id="password" className="input pr-12" name="password" type={shown ? 'text' : 'password'} required minLength={8} maxLength={100} autoComplete={autoComplete} />
+        <input id="password" className="input pr-12" name="password" type={shown ? 'text' : 'password'} required maxLength={100} autoComplete={autoComplete} aria-invalid={Boolean(error)} aria-describedby={error ? 'password-error' : undefined} />
         <button type="button" className="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center text-muted" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={() => setShown(!shown)}>
           {shown ? <EyeOff size={18} /> : <Eye size={18} />}
         </button>
       </div>
+      <FieldError id="password-error" text={error} />
     </div>
   );
 }
@@ -50,10 +53,16 @@ const Submit = ({ busy, children }: { busy: boolean; children: ReactNode }) => (
 const Alert = ({ text, tone = 'error' }: { text: string; tone?: 'error' | 'info' }) =>
   text ? <p role="alert" className={`rounded-xl px-3 py-2 text-sm ${tone === 'error' ? 'bg-red-50 text-red-700' : 'bg-orange-50 text-brand-dark'}`}>{text}</p> : null;
 const linkButton = 'cursor-pointer text-sm font-semibold text-brand-dark underline';
-const EmailInput = (props: { value: string; onChange: (v: string) => void }) => (
-  <label className="block"><span className="label">Email</span>
-    <input className="input" name="email" type="email" required maxLength={120} autoComplete="email" value={props.value} onChange={(e) => props.onChange(e.target.value)} /></label>
+const EmailInput = (props: { value: string; onChange: (v: string) => void; error?: string }) => (
+  <div>
+    <label className="label" htmlFor="email">Email</label>
+    <input id="email" className="input" name="email" type="email" required maxLength={120} autoComplete="email" placeholder="you@example.com"
+      aria-invalid={Boolean(props.error)} aria-describedby={props.error ? 'email-error' : undefined} value={props.value} onChange={(e) => props.onChange(e.target.value)} />
+    <FieldError id="email-error" text={props.error} />
+  </div>
 );
+const emailProblem = (v: string) => (!v.trim() ? 'Enter your email address.' : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? undefined : 'Enter a full email address, like you@example.com.');
+const passwordProblem = (v: string) => (!v ? 'Enter your password.' : v.length < 8 ? 'Passwords have at least 8 characters.' : undefined);
 
 type Mode = 'login' | 'register' | 'onboard' | 'forgot';
 
@@ -66,13 +75,20 @@ export default function Auth() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState(''); // held in memory only, between the two registration steps
   const [canReset, setCanReset] = useState(true);
+  const [fields, setFields] = useState<{ email?: string; password?: string }>({});
   useEffect(() => { api('/auth/config').then((c) => setCanReset(c.password_reset)).catch(() => {}); }, []);
-  const go = (next: Mode) => { setMode(next); setError(''); setNotice(''); };
+  const go = (next: Mode) => { setMode(next); setError(''); setNotice(''); setFields({}); };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (busy) return;
     const form = new FormData(e.currentTarget);
+    if (mode !== 'onboard') {
+      const found = { email: emailProblem(email), password: mode === 'forgot' ? undefined : passwordProblem(String(form.get('password'))) };
+      setFields(found);
+      const first = found.email ? 'email' : found.password ? 'password' : '';
+      if (first) return document.getElementById(first)?.focus();
+    }
     if (mode === 'register') { setPassword(String(form.get('password'))); return go('onboard'); }
     setBusy(true); setError(''); setNotice('');
     try {
@@ -104,14 +120,14 @@ export default function Auth() {
 
   return (
     <Shell>
-      <form key={mode} onSubmit={submit} className="card animate-rise space-y-4 p-6">
+      <form key={mode} noValidate onSubmit={submit} className="card animate-rise space-y-4 p-6">
         <div>
           {mode === 'register' && <p className="chip">Step 1 of 2</p>}
           <h1 className="title">{mode === 'login' ? 'Welcome back' : mode === 'register' ? 'Create your account' : 'Reset your password'}</h1>
         </div>
         <Alert text={notice} tone="info" />
-        <EmailInput value={email} onChange={setEmail} />
-        {mode !== 'forgot' && <Password label={mode === 'register' ? 'Password (8+ characters)' : 'Password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />}
+        <EmailInput value={email} onChange={setEmail} error={fields.email} />
+        {mode !== 'forgot' && <Password label={mode === 'register' ? 'Password (8+ characters)' : 'Password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} error={fields.password} />}
         {mode === 'login' && <div className="text-right"><button type="button" className={linkButton} onClick={() => go('forgot')}>Forgot password?</button></div>}
         {mode === 'forgot' && !canReset && <Alert text="Password reset is not available on this server." />}
         <Alert text={error} />
