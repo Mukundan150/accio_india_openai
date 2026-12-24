@@ -55,7 +55,7 @@ export default function FoodCard({ dish, restaurant, note, onOrder, disabled }: 
       {note && <p className="chip self-start">{note}</p>}
       {inCart && <p className="chip self-start">{inCart} already in your cart</p>}
       <div className="mt-auto flex flex-wrap gap-2">
-        {onOrder && <button type="button" className="btn flex-1" disabled={disabled} onClick={onOrder}>Order this</button>}
+        {onOrder && <button type="button" className="btn flex-1" disabled={disabled} onClick={onOrder}>Preview order</button>}
         <button type="button" className="btn-ghost flex-1" disabled={disabled || status.busy} onClick={() => add()}><Plus size={14} aria-hidden />Add to cart</button>
       </div>
       <p className="min-h-4 text-xs text-muted" role="status">{status.text}</p>

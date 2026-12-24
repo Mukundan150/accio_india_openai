@@ -31,11 +31,6 @@ function outcome(t: any) {
   return 'done';
 }
 
-const hello = () => {
-  const hour = new Date().getHours();
-  return hour < 5 ? 'Hello' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-};
-
 export default function Chat() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -161,7 +156,7 @@ export default function Chat() {
         {!loading && messages.length === 0 && !id && (
           <div className="animate-rise space-y-4">
             <div className="rounded-3xl bg-brand-dark p-5 text-white sm:p-6">
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{hello()}{firstName ? `, ${firstName}` : ''} 👋</h1>
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{suggestions?.salutation ?? 'Hello'}{firstName ? `, ${firstName}` : ''} 👋</h1>
               <p className="mt-1 text-orange-50">{suggestions?.greeting ?? 'What are you craving?'}</p>
               {profile?.city && (
                 <Link to="/profile" className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-full bg-black/15 px-3 text-sm hover:bg-black/25">

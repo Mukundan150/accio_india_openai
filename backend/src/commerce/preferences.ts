@@ -36,11 +36,11 @@ export const resetPreferences = (userId: string) =>
 
 // Edit these to change meal periods. Hours are in Asia/Kolkata, end exclusive.
 const PERIODS = [
-  { name: 'breakfast', from: 6, to: 11, words: ['dosa', 'idli', 'upma', 'paratha', 'vada'], greeting: 'Good morning! How about a dosa or idli?' },
-  { name: 'lunch', from: 11, to: 15, words: ['biryani', 'thali', 'rice', 'khichdi', 'bowl'], greeting: 'Looking for a quick lunch?' },
-  { name: 'snacks', from: 15, to: 18, words: ['chaat', 'pav', 'puri', 'dabeli', 'roll'], greeting: 'Craving something spicy for an evening snack?' },
-  { name: 'dinner', from: 18, to: 23, words: ['paneer', 'dal', 'biryani', 'chicken', 'noodles'], greeting: 'What sounds good for dinner?' },
-  { name: 'late night', from: 23, to: 6, words: ['brownie', 'jamun', 'rasmalai', 'custard', 'rice'], greeting: 'Up late? Here is something comforting.' },
+  { name: 'breakfast', from: 6, to: 12, salutation: 'Good morning', words: ['dosa', 'idli', 'upma', 'paratha', 'vada'], greeting: 'How about a dosa or idli?' },
+  { name: 'lunch', from: 12, to: 15, salutation: 'Good afternoon', words: ['biryani', 'thali', 'rice', 'khichdi', 'bowl'], greeting: 'Looking for a quick lunch?' },
+  { name: 'snacks', from: 15, to: 18, salutation: 'Good afternoon', words: ['chaat', 'pav', 'puri', 'dabeli', 'roll'], greeting: 'Craving something spicy for an evening snack?' },
+  { name: 'dinner', from: 18, to: 23, salutation: 'Good evening', words: ['paneer', 'dal', 'biryani', 'chicken', 'noodles'], greeting: 'What sounds good for dinner?' },
+  { name: 'late night', from: 23, to: 6, salutation: 'Hello', words: ['brownie', 'jamun', 'rasmalai', 'custard', 'rice'], greeting: 'Up late? Here is something comforting.' },
 ];
 
 export function mealPeriod(now = new Date()) {
@@ -68,6 +68,7 @@ export async function getSuggestions(userId: string) {
   }
   return {
     period: period.name,
+    salutation: period.salutation,
     greeting: period.greeting,
     dishes: [...picks.values()].slice(0, 4).map((d) => ({ ...publicDish(profile, d), restaurant_name: d.restaurant_name, reason: d.reason })),
   };

@@ -176,7 +176,7 @@ English/Hindi/Hinglish, preference memory (view, disable, reset), time-of-day su
 dish cards with exact-dish ordering, two-step sign-up, password reset (with Supabase), mobile layouts.
 
 Limitations: no group ordering or payments; the dataset has no photos, so openly licensed representative photos from Wikimedia Commons are used
-(credited in the app at /credits), with drawings for dishes that have no suitable one; Hindi quality depends on
+(credited in the app at /credits); Hindi quality depends on
 the model; OpenAI-compatible providers reply without token streaming; the web session token is kept in
 `localStorage`; rate limits are per server instance.
 

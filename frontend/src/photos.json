@@ -302,5 +302,69 @@
   "licence": "CC BY-SA 4.0",
   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
   "page": "https://commons.wikimedia.org/wiki/File:Prawn_curry_with_rice.JPG"
+ },
+ "Jeera Rice": {
+  "src": "/food/jeera-rice.jpg",
+  "title": "Jeera rice.jpg",
+  "author": "Marajozkee",
+  "licence": "CC BY-SA 4.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Jeera_rice.jpg"
+ },
+ "Veg Dum Biryani": {
+  "src": "/food/veg-dum-biryani.jpg",
+  "title": "Veg Sahi Biryani Recipe.jpg",
+  "author": "Katharva",
+  "licence": "CC BY-SA 3.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Veg_Sahi_Biryani_Recipe.jpg"
+ },
+ "Paneer Biryani": {
+  "src": "/food/paneer-biryani.jpg",
+  "title": "Panner Vegetable Hyderabad Biryani.jpg",
+  "author": "Kasyap",
+  "licence": "CC BY-SA 4.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Panner_Vegetable_Hyderabad_Biryani.jpg"
+ },
+ "Egg Fried Rice": {
+  "src": "/food/egg-fried-rice.jpg",
+  "title": "Fried rice with egg.jpg",
+  "author": "ProjectManhattan",
+  "licence": "CC BY-SA 3.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Fried_rice_with_egg.jpg"
+ },
+ "Schezwan Fried Rice": {
+  "src": "/food/schezwan-fried-rice.jpg",
+  "title": "Fried rice schezwan style.jpg",
+  "author": "Urniel",
+  "licence": "CC BY-SA 4.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Fried_rice_schezwan_style.jpg"
+ },
+ "Quinoa Salad": {
+  "src": "/food/quinoa-salad.jpg",
+  "title": "Summer Quinoa Salad (Vegan) (7475479352).jpg",
+  "author": "Jennifer from Vancouver, Canada",
+  "licence": "CC BY 2.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Summer_Quinoa_Salad_(Vegan)_(7475479352).jpg"
+ },
+ "Grilled Chicken Bowl": {
+  "src": "/food/grilled-chicken-bowl.jpg",
+  "title": "Grilled Chicken Burrito Bowl 2 (28365029553).jpg",
+  "author": "Sharon Chen from Austin, United States",
+  "licence": "CC BY 2.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Grilled_Chicken_Burrito_Bowl_2_(28365029553).jpg"
+ },
+ "Fruit Custard": {
+  "src": "/food/fruit-custard.jpg",
+  "title": "Fruit Salad In Custard.jpg",
+  "author": "Kiran Ganesh",
+  "licence": "CC BY-SA 4.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Fruit_Salad_In_Custard.jpg"
  }
 }
