@@ -58,9 +58,14 @@ See [.env.example](.env.example). Keys are read by the server only; none reach t
 2. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` to use Supabase Auth.
    Without them, passwords are hashed with scrypt in the app's own table.
 3. Start the server (migrations and first seed run automatically).
-4. For password reset, set `PUBLIC_URL` (Render provides its own URL automatically), then in Supabase under
-   Authentication → URL Configuration add `<your URL>/reset-password` to the redirect URLs. Supabase's built-in
-   email sender is heavily rate limited; configure your own SMTP for real use.
+4. Set up email in Supabase. The built-in sender reaches only your own team, at a few messages an hour, so
+   add a custom SMTP sender under Authentication → Emails for real users.
+   - Authentication → URL Configuration: set **Site URL** to your app URL and add `<your URL>/reset-password`
+     and `<your URL>/login` to the redirect URLs.
+   - **Password reset (required):** edit the "Reset password" template so its link is
+     `{{ .SiteURL }}/reset-password#token_hash={{ .TokenHash }}`. The app accepts only this recovery token.
+   - **Email verification (optional):** once SMTP works, set `REQUIRE_EMAIL_VERIFICATION=true`. Keep the
+     default "Confirm signup" template. Existing accounts are already confirmed and are not affected.
 
 Checked on 23 December 2026 from India against a project in Sydney, through port 6543: schema and seed
 (120 restaurants, 3,000 dishes, repeatable), RLS on all 13 tables with nothing readable through the public key,
@@ -179,6 +184,7 @@ dish cards with exact-dish ordering, two-step sign-up, password reset (with Supa
 Limitations: no group ordering or payments; the dataset has no photos, so openly licensed representative photos from Wikimedia Commons are used
 (credited in the app at /credits); Hindi quality depends on
 the model; OpenAI-compatible providers reply without token streaming; the web session token is kept in
-`localStorage`; rate limits are per server instance.
+`localStorage`. Sign-in, token and daily AI limits are kept in the database; the general per-minute limits and
+the cap on simultaneous AI chats are per server instance.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).

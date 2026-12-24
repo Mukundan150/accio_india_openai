@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { config } from '../config.js';
 import { db, type Query } from '../database/db.js';
 import { AppError, CITIES, DIETS, normalizeAllergens } from '../domain/rules.js';
+import { securityEvent } from '../security/log.js';
+import { clientIp } from '../security/limits.js';
 
 export const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 export const secret = (prefix: string) => `${prefix}_${randomBytes(32).toString('base64url')}`;
@@ -40,10 +42,17 @@ async function createProfile(q: Query, userId: string, email: string | null, inp
   );
 }
 
+const MAX_SESSIONS = 10;
+
 async function issueToken(q: Query, userId: string, prefix: 'tgs' | 'tge', days: number) {
   const token = secret(prefix);
   await q(`insert into auth_tokens (token_hash, user_id, expires_at) values ($1,$2, now() + make_interval(days => $3))`,
     [sha256(token), userId, days]);
+  // An account keeps only its newest sessions, so forgotten ones do not stay open.
+  if (prefix === 'tgs') {
+    await q(`delete from auth_tokens where user_id=$1 and token_hash not in
+      (select token_hash from auth_tokens where user_id=$1 order by created_at desc limit $2)`, [userId, MAX_SESSIONS]);
+  }
   return token;
 }
 
@@ -69,20 +78,42 @@ export const credentials = z.object({ email: z.email().max(120), password: z.str
 const registrationFailed = () =>
   new AppError('REGISTRATION_FAILED', 'Could not create the account. If you already have one, log in or reset your password.');
 
-export async function register(body: unknown) {
+export const verificationRequired = () => config.requireEmailVerification && supabaseEnabled();
+
+/** The provider decides whether there is anything to send, and the caller is never told. */
+async function sendVerification(email: string, origin: string) {
+  const { error } = await supabase(config.supabase.anonKey).auth.resend({
+    type: 'signup', email, ...(origin ? { options: { emailRedirectTo: `${origin}/login?verified=1` } } : {}),
+  });
+  if (error) securityEvent('verification_email_failed', { reason: error.code ?? error.status });
+}
+
+export async function resendVerification(body: unknown, origin: string) {
+  const { email } = z.object({ email: z.email().max(120) }).parse(body);
+  if (!verificationRequired()) throw new AppError('NOT_AVAILABLE', 'Email verification is not switched on here.', 501);
+  await sendVerification(email.toLowerCase(), origin);
+}
+
+export async function register(body: unknown, origin = '') {
   const input = credentials.extend(profileInput.shape).parse(body);
   const email = input.email.toLowerCase();
-  if ((await db.query('select 1 from users where email=$1', [email])).length) {
-    throw registrationFailed();
-  }
+  const verify = verificationRequired();
+  // With verification on, a taken address gets the same answer as a new one.
+  const alreadyTaken = async () => {
+    if (!verify) throw registrationFailed();
+    await sendVerification(email, origin);
+    return { verification_required: true as const };
+  };
+  if ((await db.query('select 1 from users where email=$1', [email])).length) return alreadyTaken();
 
   let id: string = randomUUID();
   let passwordHash: string | null = null;
   if (supabaseEnabled()) {
     const { data, error } = await supabase(config.supabase.serviceKey).auth.admin.createUser({
-      email, password: input.password, email_confirm: true,
+      email, password: input.password, email_confirm: !verify,
     });
     if (error) {
+      if (error.code === 'email_exists') return alreadyTaken();
       console.error('Registration failed at the auth provider:', error.code ?? error.status);
       throw registrationFailed();
     }
@@ -92,11 +123,13 @@ export async function register(body: unknown) {
     passwordHash = `${salt.toString('hex')}:${(await scryptAsync(input.password, salt, 64)).toString('hex')}`;
   }
 
+  let token: string | null;
   try {
-    return await db.tx(async (q) => {
+    token = await db.tx(async (q) => {
       await q(`insert into users (id, email, password_hash, kind) values ($1,$2,$3,'account')`, [id, email, passwordHash]);
       await createProfile(q, id, email, input);
-      return { token: await issueToken(q, id, 'tgs', 7) };
+      // No session until the address is proved.
+      return verify ? null : issueToken(q, id, 'tgs', 7);
     });
   } catch (error) {
     // Do not leave a sign-in at the provider with no account behind it.
@@ -104,24 +137,35 @@ export async function register(body: unknown) {
     if ((error as { code?: string }).code === '23505') throw registrationFailed(); // two requests at once
     throw error;
   }
+  if (token) return { token };
+  await sendVerification(email, origin);
+  return { verification_required: true as const };
 }
 
 const DECOY_SALT = randomBytes(16);
 
-export async function login(body: unknown) {
+export async function login(body: unknown, ip?: string) {
   const { email, password } = credentials.parse(body);
   const [user] = await db.query('select id, password_hash from users where email=$1', [email.toLowerCase()]);
   let ok = false;
   // An unknown address does the same work as a known one, so timing does not reveal which it is.
   if (supabaseEnabled()) {
-    ok = !(await supabase(config.supabase.anonKey).auth.signInWithPassword({ email, password })).error;
+    const { error } = await supabase(config.supabase.anonKey).auth.signInWithPassword({ email, password });
+    // The provider reports this only after the password checked out, so it gives nothing away.
+    if (error?.code === 'email_not_confirmed' && user) {
+      throw new AppError('EMAIL_NOT_VERIFIED', 'Verify your email first. Open the link we sent, or ask for a new one.', 403);
+    }
+    ok = !error;
   } else if (user?.password_hash) {
     const [salt, hash] = user.password_hash.split(':');
     ok = timingSafeEqual(await scryptAsync(password, Buffer.from(salt, 'hex'), 64), Buffer.from(hash, 'hex'));
   } else {
     await scryptAsync(password, DECOY_SALT, 64);
   }
-  if (!ok || !user) throw new AppError('UNAUTHORIZED', 'Wrong email or password.', 401);
+  if (!ok || !user) {
+    securityEvent('login_failed', { account: sha256(email.toLowerCase()).slice(0, 12), ip });
+    throw new AppError('UNAUTHORIZED', 'Wrong email or password.', 401);
+  }
   return { token: await issueToken(db.query, user.id, 'tgs', 7) };
 }
 
@@ -133,19 +177,31 @@ export async function requestPasswordReset(body: unknown, origin: string) {
   if (!supabaseEnabled()) throw resetUnavailable();
   const { error } = await supabase(config.supabase.anonKey).auth.resetPasswordForEmail(email.toLowerCase(),
     origin ? { redirectTo: `${origin}/reset-password` } : {});
-  if (error) console.error('Password reset email failed:', error.message);
+  if (error) securityEvent('reset_email_failed', { reason: error.code ?? error.status });
 }
 
-/** `access_token` is the one-time token from the emailed link. Every existing session of the user ends. */
+/**
+ * `token_hash` comes from the recovery email. The provider accepts it only as a recovery credential,
+ * once, and only until it expires, so an ordinary sign-in token cannot change a password.
+ * Every existing session of the user ends.
+ */
 export async function resetPassword(body: unknown) {
-  const input = z.object({ access_token: z.string().min(20).max(4000), password: credentials.shape.password }).parse(body);
+  const input = z.object({ token_hash: z.string().min(20).max(500), password: credentials.shape.password }).parse(body);
   if (!supabaseEnabled()) throw resetUnavailable();
-  const admin = supabase(config.supabase.serviceKey).auth;
-  const { data } = await admin.getUser(input.access_token);
-  if (!data.user) throw new AppError('UNAUTHORIZED', 'This reset link is invalid or has expired. Request a new one.', 401);
-  const { error } = await admin.admin.updateUserById(data.user.id, { password: input.password });
-  if (error) throw new AppError('VALIDATION_ERROR', error.message);
+  const { data } = await supabase(config.supabase.anonKey).auth.verifyOtp({ type: 'recovery', token_hash: input.token_hash });
+  if (!data.user || !data.session) {
+    securityEvent('password_reset_rejected');
+    throw new AppError('UNAUTHORIZED', 'This reset link is invalid or has expired. Request a new one.', 401);
+  }
+  const { admin } = supabase(config.supabase.serviceKey).auth;
+  const { error } = await admin.updateUserById(data.user.id, { password: input.password });
+  if (error) {
+    securityEvent('password_reset_failed', { reason: error.code ?? error.status });
+    throw new AppError('VALIDATION_ERROR', 'That password was not accepted. Request a new link and choose a stronger, different one.');
+  }
+  await admin.signOut(data.session.access_token, 'global').catch(() => {});
   await db.query('delete from auth_tokens where user_id=$1', [data.user.id]);
+  securityEvent('password_reset', { user: data.user.id });
 }
 
 export const logout = (token: string) => db.query('delete from auth_tokens where token_hash=$1', [sha256(token)]);
@@ -171,6 +227,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
   const user = token ? await userForToken(token) : null;
   if (!user) {
+    if (token) securityEvent('invalid_token', { path: req.baseUrl + req.path, ip: clientIp(req) });
     res.status(401).set('WWW-Authenticate', 'Bearer').json({ error: { code: 'UNAUTHORIZED', message: 'A valid bearer token is required.' } });
     return;
   }

@@ -20,4 +20,13 @@ export const config = {
   highValueThreshold: 2000,
   // Evaluation tokens are free to create, so their AI chat also has one shared daily ceiling.
   evalChatDailyCap: num(process.env.EVAL_CHAT_DAILY_CAP, 1000),
+  // All AI chat per day. Registered users get what is left after the evaluation share.
+  aiDailyCap: num(process.env.AI_DAILY_CAP, 2000),
+  aiMaxConcurrent: num(process.env.AI_MAX_CONCURRENT, 10),
+  aiMaxConcurrentPerUser: 2,
+  orderActionsPerMinute: 30,
+  // Needs an email sender configured in Supabase, so it is off unless asked for.
+  requireEmailVerification: process.env.REQUIRE_EMAIL_VERIFICATION === 'true',
+  // The header carrying the visitor's address. On Render, its edge network sets this one.
+  clientIpHeader: process.env.CLIENT_IP_HEADER || (process.env.RENDER ? 'cf-connecting-ip' : ''),
 };

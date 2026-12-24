@@ -5,6 +5,8 @@ import { db, type Query } from '../database/db.js';
 import { getProfile, secret, sha256 } from '../auth/auth.js';
 import { applyConstraints, assertCartValid, constraintFields, emptyCart, loadItems, lockCart, saveCart } from './cart.js';
 import { AppError } from '../domain/rules.js';
+import { consumeOrderAction } from '../security/limits.js';
+import { securityEvent } from '../security/log.js';
 
 export const previewInput = z.object(constraintFields);
 export const placeInput = z.object({
@@ -23,6 +25,7 @@ const fingerprint = (items: { dish_id: string; quantity: number; unit_price: num
 
 export async function previewOrder(userId: string, raw: unknown = {}) {
   const input = previewInput.parse(raw);
+  await consumeOrderAction(userId);
   return db.tx(async (q) => {
     const cart = await lockCart(q, userId);
     const profile = await getProfile(userId, q);
@@ -60,6 +63,18 @@ export async function previewOrder(userId: string, raw: unknown = {}) {
 /** Validates, consumes the confirmation, creates the order and empties the cart in one transaction. */
 export async function placeOrder(userId: string, raw: unknown) {
   const input = placeInput.parse(raw);
+  await consumeOrderAction(userId);
+  try {
+    return await place(userId, input);
+  } catch (error) {
+    if (error instanceof AppError && error.code.startsWith('CONFIRMATION_')) {
+      securityEvent('confirmation_rejected', { code: error.code, user: userId });
+    }
+    throw error;
+  }
+}
+
+async function place(userId: string, input: z.infer<typeof placeInput>) {
   if (!input.confirmation_id) {
     throw new AppError('CONFIRMATION_REQUIRED', 'Call preview_order first, show it to the user, then pass its confirmation_id.', 409);
   }
@@ -177,6 +192,7 @@ export async function listOrders(userId: string) {
 /** Cancellation is allowed until the kitchen starts: PLACED or ACCEPTED. */
 export async function cancelOrder(userId: string, raw: unknown) {
   const { order_id, reason } = cancelInput.parse(raw);
+  await consumeOrderAction(userId);
   await trackOrder(userId, { order_id }); // ownership check, and bring the status up to date
   await db.tx(async (q) => {
     const moved = await q(

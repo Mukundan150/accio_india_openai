@@ -70,14 +70,31 @@ export default function Auth() {
   const query = new URLSearchParams(location.search);
   const [mode, setMode] = useState<Mode>('login');
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState(query.get('expired') ? 'Your session ended. Please log in again.' : query.get('reset') ? 'Password changed. Log in with the new one.' : '');
+  // A verification link that expired or was already used comes back with an error after the #.
+  const [linkFailed] = useState(() => new URLSearchParams(location.hash.slice(1)).has('error_code'));
+  const [unverified, setUnverified] = useState(linkFailed);
+  const [notice, setNotice] = useState(linkFailed ? 'That email link has expired or was already used. Enter your email to get a new one.'
+    : query.get('verified') ? 'Email verified. Log in to continue.'
+    : query.get('expired') ? 'Your session ended. Please log in again.' : query.get('reset') ? 'Password changed. Log in with the new one.' : '');
+  // Nothing after the # is kept: it can hold a sign-in token from the email provider.
+  useEffect(() => { if (location.hash) history.replaceState(null, '', location.pathname + location.search); }, []);
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState(''); // held in memory only, between the two registration steps
   const [canReset, setCanReset] = useState(true);
   const [fields, setFields] = useState<{ email?: string; password?: string }>({});
   useEffect(() => { api('/auth/config').then((c) => setCanReset(c.password_reset)).catch(() => {}); }, []);
-  const go = (next: Mode) => { setMode(next); setError(''); setNotice(''); setFields({}); };
+  const go = (next: Mode) => { setMode(next); setError(''); setNotice(''); setFields({}); setUnverified(false); };
+
+  const resend = async () => {
+    const problem = emailProblem(email);
+    if (problem) { setFields({ email: problem }); return document.getElementById('email')?.focus(); }
+    setError(''); setNotice('');
+    try {
+      await api('/auth/resend', 'POST', { email });
+      setNotice('If that address is waiting to be verified, a new link is on its way.');
+    } catch (err) { setError((err as Error).message); }
+  };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -99,9 +116,21 @@ export default function Auth() {
         return;
       }
       const body = mode === 'login' ? { email, password: form.get('password') } : { email, password, ...readProfile(form) };
-      session.set((await api(`/auth/${mode === 'login' ? 'login' : 'register'}`, 'POST', body)).token);
+      const result = await api(`/auth/${mode === 'login' ? 'login' : 'register'}`, 'POST', body);
+      if (result.verification_required) {
+        setPassword('');
+        go('login');
+        setUnverified(true);
+        setNotice('Check your email for a link to verify your address, then log in.');
+        setBusy(false);
+        return;
+      }
+      session.set(result.token);
       location.assign(safeNext(query.get('next')));
-    } catch (err) { setError((err as Error).message); setBusy(false); }
+    } catch (err) {
+      if ((err as { code?: string }).code === 'EMAIL_NOT_VERIFIED') setUnverified(true);
+      setError((err as Error).message); setBusy(false);
+    }
   };
 
   if (mode === 'onboard') {
@@ -131,6 +160,7 @@ export default function Auth() {
         {mode === 'login' && <div className="text-right"><button type="button" className={linkButton} onClick={() => go('forgot')}>Forgot password?</button></div>}
         {mode === 'forgot' && !canReset && <Alert text="Password reset is not available on this server." />}
         <Alert text={error} />
+        {mode === 'login' && unverified && <div className="text-center"><button type="button" className={linkButton} onClick={resend}>Send a new verification link</button></div>}
         {(mode !== 'forgot' || canReset) && <Submit busy={busy}>{mode === 'login' ? 'Log in' : mode === 'register' ? 'Continue' : 'Email me a reset link'}</Submit>}
         <p className="text-center">
           <button type="button" className={linkButton} onClick={() => go(mode === 'login' ? 'register' : 'login')}>
@@ -144,7 +174,7 @@ export default function Auth() {
 
 /** Opened from the emailed link, which carries a one-time token after the # (never sent to servers or logs). */
 export function ResetPassword() {
-  const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get('access_token') ?? '');
+  const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get('token_hash') ?? '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (location.hash) history.replaceState(null, '', location.pathname); }, []);
@@ -153,7 +183,7 @@ export function ResetPassword() {
     e.preventDefault();
     setBusy(true); setError('');
     try {
-      await api('/auth/reset', 'POST', { access_token: token, password: new FormData(e.currentTarget).get('password') });
+      await api('/auth/reset', 'POST', { token_hash: token, password: new FormData(e.currentTarget).get('password') });
       session.clear();
       location.assign('/login?reset=1');
     } catch (err) { setError((err as Error).message); setBusy(false); }

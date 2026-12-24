@@ -1,14 +1,15 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
 import helmet from 'helmet';
-import { rateLimit, type Options } from 'express-rate-limit';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { config } from './config.js';
 import { db } from './database/db.js';
 import {
-  createEvalUser, getProfile, login, logout, register, requestPasswordReset, requireAuth, resetPassword, supabaseEnabled, updateProfile,
+  createEvalUser, getProfile, login, logout, register, requestPasswordReset, requireAuth, resendVerification, resetPassword,
+  supabaseEnabled, updateProfile, verificationRequired,
 } from './auth/auth.js';
+import { DAY, QUARTER_HOUR, byEmail, byUser, clientIp, concurrencyLimit, limit } from './security/limits.js';
 import { getMenu, searchRestaurants } from './commerce/catalog.js';
 import { addToCart, clearCart, updateCartItem, viewCart } from './commerce/cart.js';
 import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder } from './commerce/orders.js';
@@ -24,27 +25,18 @@ function openStream(res: Response) {
   return (event: string, data: unknown) => void res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-const MINUTE = 60_000, QUARTER_HOUR = 15 * MINUTE, DAY = 24 * 60 * MINUTE;
 const MAX_STREAMS = 5, MAX_MCP_BATCH = 10;
 
-/** Counts are kept in memory, per instance, and start again when the server restarts. */
-const limit = (max: number | (() => number), byUser = false, options: Partial<Options> = {}) =>
-  rateLimit({
-    windowMs: MINUTE, limit: typeof max === 'function' ? () => max() : max, standardHeaders: true, legacyHeaders: false,
-    ...(byUser ? { keyGenerator: (req: Request) => req.userId } : {}),
-    message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Please try again later.' } },
-    ...options,
-  });
-const byEmail = (req: Request) => `email:${String(req.body?.email ?? '').trim().toLowerCase().slice(0, 120)}`;
+const usedUp = (message: string) => ({ error: { code: 'RATE_LIMITED', message } });
 
 export function createApp(llm: LlmProvider | null = providerFromEnv()) {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(helmet());
+  app.use(helmet({ contentSecurityPolicy: { directives: { 'frame-ancestors': ["'none'"] } } }));
   // Answers carry tokens and personal data, so nothing may keep a copy.
   app.use(['/api', '/mcp'], (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   // Slows floods of bad tokens and passwords. Only requests answered 401 count.
-  app.use(['/api', '/mcp'], limit(300, false, { skipSuccessfulRequests: true, requestWasSuccessful: (_req, res) => res.statusCode !== 401 }));
+  app.use(['/api', '/mcp'], limit(300, { skipSuccessfulRequests: true, requestWasSuccessful: (_req, res) => res.statusCode !== 401 }));
   app.use(express.json({ limit: '50kb' }));
   app.use((req, res, next) => {
     const origin = req.headers.origin;
@@ -69,22 +61,32 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
     });
   });
 
-  app.post('/api/eval/token', limit(120), limit(2000, false, { windowMs: DAY }), async (req, res) => void res.json(await createEvalUser(req.body)));
-  app.post('/api/auth/register', limit(20), limit(200, false, { windowMs: DAY }), async (req, res) => void res.status(201).json(await register(req.body)));
-  // Per address as well, so guessing one account from many places is slowed too.
-  app.post('/api/auth/login', limit(20), limit(10, false, { windowMs: QUARTER_HOUR, keyGenerator: byEmail, skipSuccessfulRequests: true }), async (req, res) => void res.json(await login(req.body)));
+  // Links in emails point here: from configuration, never from request headers, which a caller can forge.
+  const origin = (req: Request) => config.publicUrl || (config.production ? '' : `${req.protocol}://${req.get('host')}`);
 
-  app.get('/api/auth/config', (_req, res) => void res.json({ password_reset: supabaseEnabled() }));
-  app.post('/api/auth/forgot', limit(5), limit(3, false, { windowMs: QUARTER_HOUR, keyGenerator: byEmail }), async (req, res) => {
-    // The link target comes from configuration, never from request headers, which a caller can forge.
-    const origin = config.publicUrl || (config.production ? '' : `${req.protocol}://${req.get('host')}`);
-    await requestPasswordReset(req.body, origin);
-    res.json({ ok: true });
-  });
-  app.post('/api/auth/reset', limit(10), async (req, res) => { await resetPassword(req.body); res.json({ ok: true }); });
+  app.post('/api/eval/token', limit(120, { persist: 'eval-minute' }), limit(2000, { persist: 'eval-day', windowMs: DAY }), async (req, res) => void res.json(await createEvalUser(req.body)));
+  app.post('/api/auth/register', limit(20, { persist: 'register-minute' }), limit(200, { persist: 'register-day', windowMs: DAY }),
+    async (req, res) => void res.status(201).json(await register(req.body, origin(req))));
+  // Per address as well, so guessing one account from many places is slowed too.
+  app.post('/api/auth/login', limit(20, { persist: 'login-minute' }),
+    limit(10, { persist: 'login-email', windowMs: QUARTER_HOUR, keyGenerator: byEmail, skipSuccessfulRequests: true }),
+    async (req, res) => void res.json(await login(req.body, clientIp(req))));
+
+  app.get('/api/auth/config', (_req, res) => void res.json({ password_reset: supabaseEnabled(), email_verification: verificationRequired() }));
+  app.post('/api/auth/forgot', limit(5, { persist: 'forgot-minute' }),
+    limit(3, { persist: 'forgot-email', windowMs: QUARTER_HOUR, keyGenerator: byEmail }), async (req, res) => {
+      await requestPasswordReset(req.body, origin(req));
+      res.json({ ok: true });
+    });
+  app.post('/api/auth/resend', limit(5, { persist: 'resend-minute' }),
+    limit(3, { persist: 'resend-email', windowMs: QUARTER_HOUR, keyGenerator: byEmail }), async (req, res) => {
+      await resendVerification(req.body, origin(req));
+      res.json({ ok: true });
+    });
+  app.post('/api/auth/reset', limit(10, { persist: 'reset-minute' }), async (req, res) => { await resetPassword(req.body); res.json({ ok: true }); });
 
   // One request may carry many calls, which would slip past the request limit.
-  app.post('/mcp', requireAuth, limit(240, true), (req, res, next) => {
+  app.post('/mcp', requireAuth, limit(240, { keyGenerator: byUser }), (req, res, next) => {
     if (!Array.isArray(req.body) || req.body.length <= MAX_MCP_BATCH) return next();
     res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: `At most ${MAX_MCP_BATCH} messages per request.` } });
   }, handleMcp);
@@ -94,8 +96,7 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
 
   const api = express.Router();
   api.use(requireAuth);
-  api.use(limit(300, true));
-  const orderLimit = limit(30, true);
+  api.use(limit(300, { keyGenerator: byUser }));
   const streams = new Map<string, number>();
   api.post('/auth/logout', async (req, res) => { await logout(req.token); res.json({ ok: true }); });
   api.get('/profile', async (req, res) => void res.json(await getProfile(req.userId)));
@@ -111,16 +112,17 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
   api.delete('/cart/items/:id', async (req, res) => void res.json(await updateCartItem(req.userId, { dish_id: req.params.id, quantity: 0 })));
   api.delete('/cart', async (req, res) => void res.json(await clearCart(req.userId)));
 
-  api.post('/orders/preview', orderLimit, async (req, res) => void res.json(await previewOrder(req.userId, req.body ?? {})));
-  api.post('/orders/place', orderLimit, async (req, res) => void res.status(201).json(await placeOrder(req.userId, req.body)));
+  api.post('/orders/preview', async (req, res) => void res.json(await previewOrder(req.userId, req.body ?? {})));
+  api.post('/orders/place', async (req, res) => void res.status(201).json(await placeOrder(req.userId, req.body)));
   api.get('/orders', async (req, res) => void res.json(await listOrders(req.userId)));
   api.get('/orders/:id', async (req, res) => void res.json(await trackOrder(req.userId, { order_id: req.params.id })));
-  api.post('/orders/:id/cancel', orderLimit, async (req, res) =>
+  api.post('/orders/:id/cancel', async (req, res) =>
     void res.json(await cancelOrder(req.userId, { reason: req.body?.reason, order_id: req.params.id })));
   api.get('/orders/:id/events', async (req, res) => {
     const id = { order_id: String(req.params.id) };
     let order = await trackOrder(req.userId, id); // ownership is checked before the stream opens
     // Each open stream keeps polling the database, so a user may only hold a few.
+    if (res.destroyed) return;
     const open = streams.get(req.userId) ?? 0;
     if (open >= MAX_STREAMS) throw new AppError('RATE_LIMITED', 'Too many live order pages open. Close one and try again.', 429);
     streams.set(req.userId, open + 1);
@@ -178,12 +180,22 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
     res.json(await db.query('select role, content, meta from messages where conversation_id=$1 order by id', [id]));
   });
 
-  const chatPerDay = limit(300, true, { windowMs: DAY });
-  const evalChatPerDay = limit(() => config.evalChatDailyCap, false, {
-    windowMs: DAY, keyGenerator: () => 'all-evaluation-users', skip: (req) => req.userKind !== 'eval',
-    message: { error: { code: 'RATE_LIMITED', message: 'Today\u2019s AI chat allowance for evaluation accounts is used up. The MCP tools still work.' } },
+  // Adding a dish from a card never calls the model, so it uses none of the AI allowance.
+  const noModel = (req: Request) => typeof req.body?.dish_id === 'string';
+  const chatPerDay = limit(300, { persist: 'chat-user', windowMs: DAY, keyGenerator: byUser, skip: noModel });
+  // Two shares that add up to the daily total, so neither kind of user can starve the other.
+  const evalShare = () => Math.min(config.evalChatDailyCap, config.aiDailyCap);
+  const evalChatPerDay = limit(evalShare, {
+    persist: 'chat-eval', windowMs: DAY, keyGenerator: () => 'all-evaluation-users',
+    skip: (req) => req.userKind !== 'eval' || noModel(req),
+    message: usedUp('Today\u2019s AI chat allowance for evaluation accounts is used up. The MCP tools still work.'),
   });
-  api.post('/chat', limit(30, true), chatPerDay, evalChatPerDay, async (req, res) => {
+  const accountChatPerDay = limit(() => config.aiDailyCap - evalShare(), {
+    persist: 'chat-accounts', windowMs: DAY, keyGenerator: () => 'all-registered-users',
+    skip: (req) => req.userKind !== 'account' || noModel(req),
+    message: usedUp('Genie has reached today\u2019s AI limit. You can still browse, use your cart and order.'),
+  });
+  api.post('/chat', concurrencyLimit(), limit(30, { keyGenerator: byUser }), chatPerDay, evalChatPerDay, accountChatPerDay, async (req, res) => {
     const input = z.object({
       message: z.string().trim().min(1).max(1000), conversation_id: z.uuid().optional(), dish_id: z.string().max(10).optional(),
     }).parse(req.body);
