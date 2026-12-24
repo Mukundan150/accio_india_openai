@@ -170,13 +170,18 @@ export async function emptyCart(q: Query, cart: CartRow) {
   await saveCart(q, cart);
 }
 
+const NEW_CART = { restaurant_id: null, version: 1, max_total: null, max_eta: null, extra_allergens: [], extra_diet: null, unverified_allergies: [] };
+
+/**
+ * Reading takes no lock and no transaction: the three queries run side by side, which matters when the
+ * database is far from the server. Totals are computed from the rows returned, so they always match them.
+ */
 export async function viewCart(userId: string) {
-  return db.tx(async (q) => {
-    const cart = await lockCart(q, userId);
-    const profile = await getProfile(userId, q);
-    const rows = await loadItems(q, userId);
-    return { ...summarize(profile, cart, rows), warning: cartWarning(profile, cart, rows) };
-  });
+  const [[row], profile, rows] = await Promise.all([
+    db.query<CartRow>('select * from carts where user_id=$1', [userId]), getProfile(userId), loadItems(db.query, userId),
+  ]);
+  const cart: CartRow = row ?? { user_id: userId, ...NEW_CART };
+  return { ...summarize(profile, cart, rows), warning: cartWarning(profile, cart, rows) };
 }
 
 export async function addToCart(userId: string, raw: unknown) {

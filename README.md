@@ -7,14 +7,14 @@ Genie is its ordering assistant. One Express server provides the commerce API, t
 **MCP endpoint:** https://accio-india-openai.onrender.com/mcp
 **Evaluation token:** `POST https://accio-india-openai.onrender.com/api/eval/token`
 
-## Status (23 December 2026)
+## Status (24 December 2026)
 
 | Area | State |
 | --- | --- |
 | Commerce API, guardrails, order lifecycle, MCP server | Built; covered by automated tests |
 | Web app | Built; registration, cart, preview, checkout, tracking and explore clicked through locally |
 | Agent with a real LLM | Run locally with `gemini-3.5-flash-lite` |
-| Evaluations on `intents.json` | 37 of 40 passed (see below) |
+| Evaluations on `intents.json` | 36 of 40 passed on an earlier agent version; final code not yet run |
 | Supabase Postgres and Supabase Auth | Tested against a real project (see below) |
 | Deployment | Live on Render (see below); the Dockerfile is untested |
 | Voice input and speech output | Built on browser APIs; **not tested with a microphone** |
@@ -63,7 +63,7 @@ See [.env.example](.env.example). Keys are read by the server only; none reach t
    add a custom SMTP sender under Authentication → Emails for real users.
    - Authentication → URL Configuration: set **Site URL** to your app URL and add `<your URL>/reset-password`
      and `<your URL>/login` to the redirect URLs.
-   - **Password reset (required):** edit the "Reset password" template so its link is
+   - **Password reset (required, then set `PASSWORD_RESET=true`):** edit the "Reset password" template so its link is
      `{{ .SiteURL }}/reset-password#token_hash={{ .TokenHash }}`. The app accepts only this recovery token.
    - **Email verification (optional):** once SMTP works, set `REQUIRE_EMAIL_VERIFICATION=true`. Keep the
      default "Confirm signup" template. Existing accounts are already confirmed and are not affected.
@@ -231,9 +231,71 @@ Run against the deployed app on 24 December 2026, with evaluation users, simulat
 - **Latency** from the test machine, 58 requests: median 1.6 s, 95th percentile 3.2 s.
 - **Not covered:** restart recovery, confirmation expiry, the web pages and Genie chat.
 
+## Performance, reliability and operations
+
+Measured 24 December 2026 unless stated.
+
+| Measure | Result |
+| --- | --- |
+| Live, static home page | about 0.5 s |
+| Live, API requests (deployed build `09125c4`) | 0.5 to 1.6 s; lifecycle run of 58 requests: median 1.9 s, P95 4.4 s (an earlier run: 1.6 s, 3.2 s) |
+| Simulated 200 ms database round trip, view cart | 1,499 ms before, 431 ms after |
+| Same, one order | 1,269 ms before, 861 ms after |
+| Local load test, 50 users at once, no model (embedded database) | 0 errors; slowest P95 about 1.1 s |
+| Frontend first load | 343 kB of JavaScript (107 kB gzipped); other pages load on demand |
+
+The changes behind the "after" column are not deployed yet, so their live effect is unmeasured.
+
+The live app's latency is mostly database distance: the database is in Supabase `ap-southeast-2` (Sydney), and
+[render.yaml](render.yaml) asks for Singapore. Keeping both in one region would help more than any code change.
+
+### Model quota
+
+`gemini-3.5-flash-lite` on the free tier answered with limits of **15 requests a minute and 500 a day** (seen
+in its own error messages; check AI Studio for current values). The daily count resets at midnight Pacific time
+and is shared by every key of the project.
+
+One evaluation intent took about 3 model requests, so a chat ordering session needs roughly 4 to 9, which is
+**about 55 to 125 sessions a day**. A full run of the 40 intents and 9 scenarios uses around a third of a day.
+Confirming, tracking, cancelling, browsing, the cart and MCP clients use no quota.
+
+* Per-minute limits and outages are retried twice, waiting as long as the provider asks, with jitter otherwise.
+* A used-up daily quota is not retried. The chat says so and points to what still works.
+* There is no automatic fallback model. `AI_PROVIDER` can be switched to `groq`, `openrouter` or `openai` by
+  hand, but none has been evaluated here. Enabling billing on the same Gemini model is the safer way to get
+  more capacity (the last full run cost about $0.10 at $0.30 / $2.50 per million input / output tokens).
+* Google's pricing page says free-tier content is used to improve its products.
+
+### Hosting until 31 January 2027
+
+* Render's free service sleeps after 15 minutes without traffic and takes about a minute to wake. It can be
+  restarted at any time, and a workspace gets 750 free instance hours per calendar month, shared by all its
+  free services. An always-on instance costs $7 a month.
+* Supabase's free plan pauses a project after a week without activity, includes 500 MB and has **no automatic
+  backups**. The catalogue is re-seeded from [dataset/](dataset) if the tables are empty; accounts and orders
+  would be lost, so export them before the deadline if they matter.
+
+### Troubleshooting
+
+| Symptom | Look at |
+| --- | --- |
+| Which build is running? | `commit` in `GET /api/health` (set by Render) |
+| First request takes about a minute | The free service was asleep |
+| `ok: false` or 503 from `/api/health` | The database: paused project or wrong `DATABASE_URL` |
+| Chat says the quota is used up | Wait for the reset, or change the Gemini plan |
+| An error carries `request_id` | Search the server log for that id |
+
+### Voice
+
+Voice uses the browser's Web Speech API (Chrome or Edge). Speech fills the text box for review and is sent
+through the same agent and confirmation rules as typing. It has **not** been verified with a real microphone in
+this round. Manual check: allow the microphone; say an English and a Hinglish order; stop; edit the text; send;
+press read aloud and then the microphone (speech should stop); deny the permission and read the message.
+
 ## Evaluation results
 
-Run on 24 December 2026, locally, `gemini-3.5-flash-lite` (free tier):
+**The final code has not been evaluated yet.** The run below is from earlier on 24 December, before the last agent
+changes. Run locally with `gemini-3.5-flash-lite` (free tier):
 
 | Measure | Result |
 | --- | --- |
@@ -263,9 +325,13 @@ and the chat order 18 s. Browser sign-up on the live site was not part of these 
 
 ## Features and limitations
 
+Not available yet: **password reset** and email verification. Supabase needs custom SMTP to deliver them to any
+address, so the "Forgot password?" link is hidden unless `PASSWORD_RESET=true`. Evaluators can sign up or use
+the evaluation token without email.
+
 Included: streaming chat with a live tool trace, voice input and read-aloud (browser support varies),
 English/Hindi/Hinglish, preference memory (view, disable, reset), time-of-day suggestions, live tracking in chat,
-dish cards with exact-dish ordering, two-step sign-up, password reset (with Supabase), mobile layouts.
+dish cards with exact-dish ordering, two-step sign-up, mobile layouts.
 
 Limitations: no group ordering or payments; the dataset has no photos, so openly licensed representative photos from Wikimedia Commons are used
 (credited in the app at /credits); Hindi quality depends on

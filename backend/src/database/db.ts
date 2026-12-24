@@ -19,23 +19,26 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /** Supabase Postgres (or any Postgres) through DATABASE_URL. */
 function postgres(url: string): Db {
-  const pool = new pg.Pool({ connectionString: url, max: 10 });
+  // Without time limits an unreachable database would leave requests hanging for ever.
+  const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 10_000, query_timeout: 30_000 });
   // Without this handler, a dropped idle connection would crash the process. The pool reconnects.
   pool.on('error', (error) => console.error('Idle database connection lost:', error.message));
   return {
     query: async (sql, params) => (await pool.query(sql, params as any[])).rows,
     async tx(fn) {
       const client = await pool.connect();
+      let broken = false;
       try {
         await client.query('begin');
         const result = await fn(async (sql, params) => (await client.query(sql, params as any[])).rows);
         await client.query('commit');
         return result;
       } catch (error) {
-        await client.query('rollback');
+        // A connection that cannot roll back is thrown away, and the first error is the one reported.
+        await client.query('rollback').catch(() => (broken = true));
         throw error;
       } finally {
-        client.release();
+        client.release(broken);
       }
     },
     exec: async (sql) => void (await pool.query(sql)),

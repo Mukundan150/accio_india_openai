@@ -13,5 +13,9 @@ const [{ count }] = await db.query('select count(*)::int as count from dishes');
 if (!count) console.log('Seeded catalogue:', await seedCatalogue());
 
 createApp().listen(config.port, () => console.log(`Twiggy Genie on http://localhost:${config.port}`));
-setInterval(() => void advanceOrders().catch((e) => console.error('Simulator:', e.message)), 2000);
+// The next run is scheduled when this one ends, so a slow database cannot pile runs up and drain the pool.
+const simulate = () => void advanceOrders()
+  .catch((e) => console.error('Simulator:', e.message))
+  .finally(() => setTimeout(simulate, 2000));
+simulate();
 setInterval(() => void Promise.all([purgeExpiredTokens(), purgeRateLimits()]).catch((e) => console.error('Cleanup:', e.message)), 60 * 60 * 1000);

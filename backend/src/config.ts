@@ -27,6 +27,8 @@ export const config = {
   orderActionsPerMinute: 30,
   // Needs an email sender configured in Supabase, so it is off unless asked for.
   requireEmailVerification: process.env.REQUIRE_EMAIL_VERIFICATION === 'true',
+  // Offered in the web app only where Supabase can actually deliver the reset email.
+  passwordReset: process.env.PASSWORD_RESET === 'true',
   // The header carrying the visitor's address. On Render, its edge network sets this one.
   clientIpHeader: process.env.CLIENT_IP_HEADER || (process.env.RENDER ? 'cf-connecting-ip' : ''),
 };

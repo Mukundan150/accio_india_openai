@@ -7,7 +7,7 @@ import { advanceOrders } from './orders.js';
 export async function getPreferences(userId: string) {
   const profile = await getProfile(userId);
   if (!profile.preferences_enabled) return { enabled: false as const };
-  await advanceOrders();
+  await advanceOrders({ userId });
   const rows = await db.query(
     `select o.id as order_id, o.total, o.restaurant_name, i.dish_id, i.name, i.quantity, d.spice_level, r.cuisine
      from orders o join order_items i on i.order_id=o.id join dishes d on d.id=i.dish_id join restaurants r on r.id=o.restaurant_id

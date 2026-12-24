@@ -77,7 +77,9 @@ describe('rate limit backoff', () => {
   it('waits as long as the provider asks, capped at a minute', () => {
     expect(retryDelayMs('{"retryDelay": "23s"}', 0)).toBe(24000);
     expect(retryDelayMs('Please retry in 300s.', 0)).toBe(60000);
-    expect(retryDelayMs('busy', 1)).toBe(6000);
+    const jittered = retryDelayMs('busy', 1); // 6 s plus up to half again
+    expect(jittered).toBeGreaterThanOrEqual(6000);
+    expect(jittered).toBeLessThanOrEqual(9000);
   });
 });
 

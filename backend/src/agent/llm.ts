@@ -39,8 +39,13 @@ export class LlmError extends Error {}
 /** Waits as long as the provider asks (rate limits say when to retry), up to a minute. */
 export function retryDelayMs(body: string, attempt: number): number {
   const asked = body.match(/"retryDelay":\s*"([\d.]+)s"|retry in ([\d.]+)s/i);
-  return asked ? Math.min(Number(asked[1] ?? asked[2]) + 1, 60) * 1000 : 2000 * 3 ** attempt;
+  if (asked) return Math.min(Number(asked[1] ?? asked[2]) + 1, 60) * 1000;
+  // Jitter, so requests that failed together do not all return together.
+  return Math.round(2000 * 3 ** attempt * (1 + Math.random() / 2));
 }
+
+/** A used-up daily quota does not recover in seconds, so waiting and asking again only delays the answer. */
+export const isDailyQuota = (body: string) => /PerDay|per day/i.test(body);
 
 async function post(url: string, headers: Record<string, string>, body: unknown, signal?: AbortSignal) {
   for (let attempt = 0; ; attempt++) {
@@ -59,11 +64,13 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
     }
     if (response.ok) return response;
     const detail = await response.text();
-    if ([429, 500, 503].includes(response.status) && attempt < 2) {
+    const usedUp = response.status === 429 && isDailyQuota(detail);
+    if ([429, 500, 503].includes(response.status) && attempt < 2 && !usedUp) {
       await new Promise((r) => setTimeout(r, retryDelayMs(detail, attempt)));
       continue;
     }
     console.error('LLM request failed', response.status, detail.slice(0, 500));
+    if (usedUp) throw new LlmError('The AI assistant has used up today\u2019s quota. You can still browse, use your cart, order and track orders.');
     throw new LlmError(response.status === 429 ? 'The AI provider rate limit was reached. Try again shortly.' : `The AI provider returned an error (${response.status}).`);
   }
 }

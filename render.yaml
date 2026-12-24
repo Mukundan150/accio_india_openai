@@ -17,4 +17,5 @@ services:
       - { key: GEMINI_API_KEY, sync: false }
       - { key: GEMINI_MODEL, value: gemini-3.5-flash-lite }
       - { key: PUBLIC_URL, sync: false }
+      - { key: PASSWORD_RESET, value: "false" } # "true" only once Supabase can send the reset email
       - { key: REQUIRE_EMAIL_VERIFICATION, value: "false" } # "true" only once Supabase can send email to anyone

@@ -136,11 +136,12 @@ async function place(userId: string, input: z.infer<typeof placeInput>) {
  * The simulator. Status is derived from the persisted creation time, so progress survives restarts.
  * Each step updates only if the status is still the previous one, so a cancellation always wins.
  */
-export async function advanceOrders(orderId?: string) {
+export async function advanceOrders(only: { orderId?: string; userId?: string } = {}) {
+  const [column, value] = only.orderId ? ['id', only.orderId] : only.userId ? ['user_id', only.userId] : [];
   const due = await db.query(
     `select id, status, floor(extract(epoch from now() - created_at) / $1)::int as steps from orders
-     where status not in ('DELIVERED','CANCELLED') ${orderId ? 'and id=$2' : ''}`,
-    orderId ? [config.orderStepSeconds, orderId] : [config.orderStepSeconds],
+     where status not in ('DELIVERED','CANCELLED') ${column ? `and ${column}=$2` : ''}`,
+    column ? [config.orderStepSeconds, value] : [config.orderStepSeconds],
   );
   for (const order of due) {
     const target = Math.min(order.steps, FLOW.length - 1);
@@ -163,13 +164,13 @@ export async function trackOrder(userId: string, raw: unknown) {
   const { order_id } = orderIdInput.parse(raw);
   const owned = () => db.query('select * from orders where id=$1 and user_id=$2', [order_id, userId]);
   if (!(await owned()).length) throw new AppError('ORDER_NOT_FOUND', 'No such order.', 404);
-  await advanceOrders(order_id);
-  const [o] = await owned();
-  const items = await db.query('select dish_id, name, unit_price, quantity from order_items where order_id=$1 order by dish_id', [order_id]);
-  const history = await db.query(
-    'select status, at from order_status_history where order_id=$1 order by array_position($2::text[], status)',
-    [order_id, [...FLOW, 'CANCELLED']],
-  );
+  await advanceOrders({ orderId: order_id });
+  const [[o], items, history] = await Promise.all([
+    owned(),
+    db.query('select dish_id, name, unit_price, quantity from order_items where order_id=$1 order by dish_id', [order_id]),
+    db.query('select status, at from order_status_history where order_id=$1 order by array_position($2::text[], status)',
+      [order_id, [...FLOW, 'CANCELLED']]),
+  ]);
   return {
     order_id: o.id as string,
     restaurant_name: o.restaurant_name as string,
@@ -188,7 +189,7 @@ export async function trackOrder(userId: string, raw: unknown) {
 }
 
 export async function listOrders(userId: string) {
-  await advanceOrders();
+  await advanceOrders({ userId });
   return db.query(
     'select id as order_id, restaurant_name, status, total, created_at from orders where user_id=$1 order by created_at desc limit 50',
     [userId],

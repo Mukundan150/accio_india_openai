@@ -1,5 +1,6 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
 import helmet from 'helmet';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
@@ -52,6 +53,8 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
     const database = await db.query('select 1').then(() => true, () => false);
     res.status(database ? 200 : 503).json({
       ok: database, database, ai_configured: Boolean(llm), ai_provider: llm?.name ?? null, ai_model: llm?.model ?? null,
+      // Which build is running. Render sets this; it is a public commit id.
+      commit: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? null,
     });
   });
   app.get('/api/mcp-info', (req, res) => {
@@ -72,7 +75,7 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
     limit(10, { persist: 'login-email', windowMs: QUARTER_HOUR, keyGenerator: byEmail, skipSuccessfulRequests: true }),
     async (req, res) => void res.json(await login(req.body, clientIp(req))));
 
-  app.get('/api/auth/config', (_req, res) => void res.json({ password_reset: supabaseEnabled(), email_verification: verificationRequired() }));
+  app.get('/api/auth/config', (_req, res) => void res.json({ password_reset: supabaseEnabled() && config.passwordReset, email_verification: verificationRequired() }));
   app.post('/api/auth/forgot', limit(5, { persist: 'forgot-minute' }),
     limit(3, { persist: 'forgot-email', windowMs: QUARTER_HOUR, keyGenerator: byEmail }), async (req, res) => {
       await requestPasswordReset(req.body, origin(req));
@@ -228,10 +231,15 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
   app.use('/api', api);
   app.use('/api', (_req, res) => void res.status(404).json({ error: { code: 'NOT_FOUND', message: 'No such endpoint.' } }));
 
+  // There is no OAuth here. Without this the page fallback answers discovery with HTML and 200.
+  app.use('/.well-known', (_req, res) => void res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found.' } }));
+
   const dist = resolve('dist');
   if (existsSync(dist)) {
+    // Built files carry a hash of their content in the name, so they can be kept for a year.
+    app.use('/assets', express.static(resolve(dist, 'assets'), { immutable: true, maxAge: '1y' }));
     app.use(express.static(dist));
-    app.get('/{*path}', (_req, res) => res.sendFile(resolve(dist, 'index.html')));
+    app.get('/{*path}', (_req, res) => res.sendFile('index.html', { root: dist })); // `root` allows a folder under a dot folder
   }
 
   app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
@@ -246,7 +254,10 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
           : { code: -32600, message: status === 413 ? 'Request body is larger than 50 kB.' : message },
       });
     }
-    res.status(status).json({ error: { code, message } });
+    // The id ties what the user saw to the log line, without logging anything about them.
+    const requestId = status >= 500 ? randomUUID() : undefined;
+    if (requestId) console.error(JSON.stringify({ error: code, requestId, method: req.method, route: req.route?.path ?? null }));
+    res.status(status).json({ error: { code, message, request_id: requestId } });
   });
   return app;
 }

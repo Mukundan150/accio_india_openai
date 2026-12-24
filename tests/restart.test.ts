@@ -28,7 +28,7 @@ it('33 keeps an active order and finishes it after a restart', async () => {
   await initDb(dir); // a new process has only what is on disk
   expect((await trackOrder(userId, { order_id })).status).toBe('PLACED');
   await db.query(`update orders set created_at = now() - interval '1 day' where id=$1`, [order_id]);
-  await advanceOrders(); // what the running server does every two seconds
+  await advanceOrders(); // what the running server keeps doing
   const order = await trackOrder(userId, { order_id });
   expect(order.status).toBe('DELIVERED');
   expect(order.history).toHaveLength(5);

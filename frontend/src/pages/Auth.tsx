@@ -81,7 +81,7 @@ export default function Auth() {
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState(''); // held in memory only, between the two registration steps
-  const [canReset, setCanReset] = useState(true);
+  const [canReset, setCanReset] = useState(false);
   const [fields, setFields] = useState<{ email?: string; password?: string }>({});
   useEffect(() => { api('/auth/config').then((c) => setCanReset(c.password_reset)).catch(() => {}); }, []);
   const go = (next: Mode) => { setMode(next); setError(''); setNotice(''); setFields({}); setUnverified(false); };
@@ -157,7 +157,7 @@ export default function Auth() {
         <Alert text={notice} tone="info" />
         <EmailInput value={email} onChange={setEmail} error={fields.email} />
         {mode !== 'forgot' && <Password label={mode === 'register' ? 'Password (8+ characters)' : 'Password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} error={fields.password} />}
-        {mode === 'login' && <div className="text-right"><button type="button" className={linkButton} onClick={() => go('forgot')}>Forgot password?</button></div>}
+        {mode === 'login' && canReset && <div className="text-right"><button type="button" className={linkButton} onClick={() => go('forgot')}>Forgot password?</button></div>}
         {mode === 'forgot' && !canReset && <Alert text="Password reset is not available on this server." />}
         <Alert text={error} />
         {mode === 'login' && unverified && <div className="text-center"><button type="button" className={linkButton} onClick={resend}>Send a new verification link</button></div>}

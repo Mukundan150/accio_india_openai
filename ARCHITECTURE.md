@@ -214,6 +214,17 @@ and a new confirmation.
 Restaurant and dish *names* do reach the model. They are short catalogue fields, but remain untrusted; the
 controls above do not depend on the model behaving.
 
+## Performance and failure handling
+
+* **Round trips.** The database is the slow part, so reading the cart and one order runs their queries side by
+  side, and listing orders advances only that user's orders. Writes keep their locks and transactions.
+* **Time limits.** A database connection is given 10 s and a query 30 s; a connection that cannot roll back is
+  discarded. A model request is given 60 s.
+* **Simulator.** Each run is scheduled after the last one ends, so runs cannot pile up.
+* **Model failures.** At most three attempts; none after a used-up daily quota. A failed turn reports an error,
+  keeps any cart change it already made, says so, and never claims an order.
+* **Logs.** Server errors carry a request id that the response also shows. No tokens, passwords or bodies.
+
 ## Database migrations
 
 There is no migration history table: the server runs every file in `supabase/migrations/` at each start, so each
