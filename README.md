@@ -222,14 +222,18 @@ no payments; concurrency is tested on the embedded database, which runs one tran
 
 ## Production checks
 
-Run against the deployed app on 24 December 2026, with evaluation users, simulated orders and no AI chat:
+Run against the deployed app (build `b5ffd92`) on 24 December 2026, with evaluation users and simulated orders.
 
-- **MCP Inspector:** all 15 steps behaved as expected.
-- **Order lifecycle over the REST API:** 34 of 34 checks passed, covering cart changes, closed restaurant,
-  allergies, preview invalidation, three simultaneous placements making one order, the second approval above
-  ₹2,000, cancellation, isolation, and live tracking through to `DELIVERED`.
-- **Latency** from the test machine, 58 requests: median 1.6 s, 95th percentile 3.2 s.
-- **Not covered:** restart recovery, confirmation expiry, the web pages and Genie chat.
+| Check | Result |
+| --- | --- |
+| MCP Inspector, 15 steps | All behaved as expected |
+| Order lifecycle over REST, 34 checks | All passed: cart changes, closed restaurant, allergies, preview invalidation, three simultaneous placements making one order, second approval above ₹2,000, cancellation, isolation, live tracking to `DELIVERED` |
+| Preference memory and suggestions | A delivered order was remembered and led the suggestions; disable, reset and isolation worked; dinner picks at 22:00 IST respected diet, allergy and budget |
+| Token logout | The token is refused afterwards |
+| Login page | No password reset link |
+
+**Not verified on the live app:** Genie chat (the Gemini daily quota was used up), sign-up and password login in
+the browser (checked locally only), restart recovery, confirmation expiry and voice with a real microphone.
 
 ## Performance, reliability and operations
 
@@ -319,10 +323,9 @@ Set `DATABASE_URL` to Supabase: most hosts erase local disks on redeploy. Server
 for the order worker and SSE. The app must stay up until 31 January 2027, so avoid plans that sleep when idle,
 and check the Supabase and Gemini free-tier limits.
 
-Checked against the live URL on 23 December 2026: health, evaluation tokens, search, cart, diet refusal,
-confirmation checks, three simultaneous placements producing one order, user isolation, live tracking through to
-delivered, a chat order with the real model, and the MCP client smoke test. Typical API calls took 1.4 to 1.9 s,
-and the chat order 18 s. Browser sign-up on the live site was not part of these scripted checks.
+Render redeploys on a push to `main`; `commit` in `/api/health` shows which build is running. Live results are
+under [Production checks](#production-checks). An earlier check on 23 December also placed one order through chat
+with the real model (18 s), on a much older build.
 
 ## Features and limitations
 

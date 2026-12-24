@@ -194,7 +194,7 @@ export function ResetPassword() {
       <form onSubmit={submit} className="card space-y-4 p-6">
         <h1 className="title">Choose a new password</h1>
         {token ? <><Password label="New password (8+ characters)" autoComplete="new-password" /><Alert text={error} /><Submit busy={busy}>Change password</Submit></>
-          : <Alert text="This reset link is missing or has expired. Request a new one from the log in page." />}
+          : <Alert text="This reset link is missing or has expired." />}
         <a className={linkButton} href="/login">Back to log in</a>
       </form>
     </Shell>
