@@ -118,8 +118,8 @@ npx @modelcontextprotocol/inspector --cli https://accio-india-openai.onrender.co
 ```
 
 `BASE_URL=<url> bash scripts/inspector-check.sh` runs the whole ordering flow with the Inspector. It creates an
-evaluation user and two simulated orders. All 15 steps behaved as expected against a local server on
-24 December 2026; it has **not** yet been run against the deployed one.
+evaluation user and two simulated orders. All 15 steps behaved as expected against a local server and against
+the deployed one on 24 December 2026.
 
 ### Tools
 
@@ -219,6 +219,17 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#cart-to-order) for cart, checkout, simulat
 `npm test` covers the ordering flow in `tests/order-lifecycle.test.ts` and `tests/restart.test.ts`, on an embedded
 database with no model calls. Limits: `open_hours` is not enforced (only `is_open`); no per-dish availability;
 no payments; concurrency is tested on the embedded database, which runs one transaction at a time.
+
+## Production checks
+
+Run against the deployed app on 24 December 2026, with evaluation users, simulated orders and no AI chat:
+
+- **MCP Inspector:** all 15 steps behaved as expected.
+- **Order lifecycle over the REST API:** 34 of 34 checks passed, covering cart changes, closed restaurant,
+  allergies, preview invalidation, three simultaneous placements making one order, the second approval above
+  ₹2,000, cancellation, isolation, and live tracking through to `DELIVERED`.
+- **Latency** from the test machine, 58 requests: median 1.6 s, 95th percentile 3.2 s.
+- **Not covered:** restart recovery, confirmation expiry, the web pages and Genie chat.
 
 ## Evaluation results
 
