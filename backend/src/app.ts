@@ -1,6 +1,6 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
 import helmet from 'helmet';
-import { rateLimit } from 'express-rate-limit';
+import { rateLimit, type Options } from 'express-rate-limit';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
@@ -20,21 +20,31 @@ import { toAppError } from './api/errors.js';
 import { AppError } from './domain/rules.js';
 
 function openStream(res: Response) {
-  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
   return (event: string, data: unknown) => void res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-const limit = (max: number, byUser = false) =>
+const MINUTE = 60_000, QUARTER_HOUR = 15 * MINUTE, DAY = 24 * 60 * MINUTE;
+const MAX_STREAMS = 5, MAX_MCP_BATCH = 10;
+
+/** Counts are kept in memory, per instance, and start again when the server restarts. */
+const limit = (max: number | (() => number), byUser = false, options: Partial<Options> = {}) =>
   rateLimit({
-    windowMs: 60_000, limit: max, standardHeaders: true, legacyHeaders: false,
+    windowMs: MINUTE, limit: typeof max === 'function' ? () => max() : max, standardHeaders: true, legacyHeaders: false,
     ...(byUser ? { keyGenerator: (req: Request) => req.userId } : {}),
-    message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in a minute.' } },
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Please try again later.' } },
+    ...options,
   });
+const byEmail = (req: Request) => `email:${String(req.body?.email ?? '').trim().toLowerCase().slice(0, 120)}`;
 
 export function createApp(llm: LlmProvider | null = providerFromEnv()) {
   const app = express();
   app.set('trust proxy', 1);
   app.use(helmet());
+  // Answers carry tokens and personal data, so nothing may keep a copy.
+  app.use(['/api', '/mcp'], (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+  // Slows floods of bad tokens and passwords. Only requests answered 401 count.
+  app.use(['/api', '/mcp'], limit(300, false, { skipSuccessfulRequests: true, requestWasSuccessful: (_req, res) => res.statusCode !== 401 }));
   app.use(express.json({ limit: '50kb' }));
   app.use((req, res, next) => {
     const origin = req.headers.origin;
@@ -59,12 +69,13 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
     });
   });
 
-  app.post('/api/eval/token', limit(120), async (req, res) => void res.json(await createEvalUser(req.body)));
-  app.post('/api/auth/register', limit(20), async (req, res) => void res.status(201).json(await register(req.body)));
-  app.post('/api/auth/login', limit(20), async (req, res) => void res.json(await login(req.body)));
+  app.post('/api/eval/token', limit(120), limit(2000, false, { windowMs: DAY }), async (req, res) => void res.json(await createEvalUser(req.body)));
+  app.post('/api/auth/register', limit(20), limit(200, false, { windowMs: DAY }), async (req, res) => void res.status(201).json(await register(req.body)));
+  // Per address as well, so guessing one account from many places is slowed too.
+  app.post('/api/auth/login', limit(20), limit(10, false, { windowMs: QUARTER_HOUR, keyGenerator: byEmail, skipSuccessfulRequests: true }), async (req, res) => void res.json(await login(req.body)));
 
   app.get('/api/auth/config', (_req, res) => void res.json({ password_reset: supabaseEnabled() }));
-  app.post('/api/auth/forgot', limit(5), async (req, res) => {
+  app.post('/api/auth/forgot', limit(5), limit(3, false, { windowMs: QUARTER_HOUR, keyGenerator: byEmail }), async (req, res) => {
     // The link target comes from configuration, never from request headers, which a caller can forge.
     const origin = config.publicUrl || (config.production ? '' : `${req.protocol}://${req.get('host')}`);
     await requestPasswordReset(req.body, origin);
@@ -72,13 +83,20 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
   });
   app.post('/api/auth/reset', limit(10), async (req, res) => { await resetPassword(req.body); res.json({ ok: true }); });
 
-  app.post('/mcp', requireAuth, limit(240, true), handleMcp);
+  // One request may carry many calls, which would slip past the request limit.
+  app.post('/mcp', requireAuth, limit(240, true), (req, res, next) => {
+    if (!Array.isArray(req.body) || req.body.length <= MAX_MCP_BATCH) return next();
+    res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: `At most ${MAX_MCP_BATCH} messages per request.` } });
+  }, handleMcp);
   app.all('/mcp', (_req, res) => void res.status(405).set('Allow', 'POST').json({
     jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed. This server is stateless; use POST.' }, id: null,
   }));
 
   const api = express.Router();
   api.use(requireAuth);
+  api.use(limit(300, true));
+  const orderLimit = limit(30, true);
+  const streams = new Map<string, number>();
   api.post('/auth/logout', async (req, res) => { await logout(req.token); res.json({ ok: true }); });
   api.get('/profile', async (req, res) => void res.json(await getProfile(req.userId)));
   api.patch('/profile', async (req, res) => void res.json(await updateProfile(req.userId, req.body)));
@@ -93,15 +111,23 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
   api.delete('/cart/items/:id', async (req, res) => void res.json(await updateCartItem(req.userId, { dish_id: req.params.id, quantity: 0 })));
   api.delete('/cart', async (req, res) => void res.json(await clearCart(req.userId)));
 
-  api.post('/orders/preview', async (req, res) => void res.json(await previewOrder(req.userId, req.body ?? {})));
-  api.post('/orders/place', async (req, res) => void res.status(201).json(await placeOrder(req.userId, req.body)));
+  api.post('/orders/preview', orderLimit, async (req, res) => void res.json(await previewOrder(req.userId, req.body ?? {})));
+  api.post('/orders/place', orderLimit, async (req, res) => void res.status(201).json(await placeOrder(req.userId, req.body)));
   api.get('/orders', async (req, res) => void res.json(await listOrders(req.userId)));
   api.get('/orders/:id', async (req, res) => void res.json(await trackOrder(req.userId, { order_id: req.params.id })));
-  api.post('/orders/:id/cancel', async (req, res) =>
+  api.post('/orders/:id/cancel', orderLimit, async (req, res) =>
     void res.json(await cancelOrder(req.userId, { reason: req.body?.reason, order_id: req.params.id })));
   api.get('/orders/:id/events', async (req, res) => {
     const id = { order_id: String(req.params.id) };
     let order = await trackOrder(req.userId, id); // ownership is checked before the stream opens
+    // Each open stream keeps polling the database, so a user may only hold a few.
+    const open = streams.get(req.userId) ?? 0;
+    if (open >= MAX_STREAMS) throw new AppError('RATE_LIMITED', 'Too many live order pages open. Close one and try again.', 429);
+    streams.set(req.userId, open + 1);
+    res.on('close', () => {
+      const left = streams.get(req.userId)! - 1;
+      if (left) streams.set(req.userId, left); else streams.delete(req.userId);
+    });
     const send = openStream(res);
     let closed = false;
     res.on('close', () => (closed = true));
@@ -152,7 +178,12 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
     res.json(await db.query('select role, content, meta from messages where conversation_id=$1 order by id', [id]));
   });
 
-  api.post('/chat', limit(30, true), async (req, res) => {
+  const chatPerDay = limit(300, true, { windowMs: DAY });
+  const evalChatPerDay = limit(() => config.evalChatDailyCap, false, {
+    windowMs: DAY, keyGenerator: () => 'all-evaluation-users', skip: (req) => req.userKind !== 'eval',
+    message: { error: { code: 'RATE_LIMITED', message: 'Today\u2019s AI chat allowance for evaluation accounts is used up. The MCP tools still work.' } },
+  });
+  api.post('/chat', limit(30, true), chatPerDay, evalChatPerDay, async (req, res) => {
     const input = z.object({
       message: z.string().trim().min(1).max(1000), conversation_id: z.uuid().optional(), dish_id: z.string().max(10).optional(),
     }).parse(req.body);

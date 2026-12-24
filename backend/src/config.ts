@@ -18,4 +18,6 @@ export const config = {
   orderStepSeconds: num(process.env.ORDER_STEP_SECONDS, 20),
   confirmationTtlSeconds: num(process.env.CONFIRMATION_TTL_SECONDS, 300),
   highValueThreshold: 2000,
+  // Evaluation tokens are free to create, so their AI chat also has one shared daily ceiling.
+  evalChatDailyCap: num(process.env.EVAL_CHAT_DAILY_CAP, 1000),
 };
