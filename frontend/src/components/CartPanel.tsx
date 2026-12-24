@@ -59,9 +59,9 @@ export default function CartPanel() {
                 </p>
                 {i.allergens.length > 0 && <p className="text-xs text-muted">Contains {i.allergens.join(', ').replaceAll('_', ' ')}</p>}
                 <div className="mt-1 flex items-center gap-2">
-                  <button className="btn-ghost !size-9 !p-0" disabled={busy !== ''} aria-label={`One less ${i.name}`} onClick={() => setQuantity(i.dish_id, i.quantity - 1)}><Minus size={14} /></button>
+                  <button className="btn-ghost !size-9 !p-0 pointer-coarse:!size-11" disabled={busy !== ''} aria-label={`One less ${i.name}`} onClick={() => setQuantity(i.dish_id, i.quantity - 1)}><Minus size={14} /></button>
                   <span aria-label="Quantity" className="w-5 text-center font-semibold">{i.quantity}</span>
-                  <button className="btn-ghost !size-9 !p-0" disabled={busy !== ''} aria-label={`One more ${i.name}`} onClick={() => setQuantity(i.dish_id, i.quantity + 1)}><Plus size={14} /></button>
+                  <button className="btn-ghost !size-9 !p-0 pointer-coarse:!size-11" disabled={busy !== ''} aria-label={`One more ${i.name}`} onClick={() => setQuantity(i.dish_id, i.quantity + 1)}><Plus size={14} /></button>
                   <button className="ml-auto grid size-9 cursor-pointer place-items-center text-muted hover:text-error" disabled={busy !== ''} aria-label={`Remove ${i.name}`} onClick={() => setQuantity(i.dish_id, 0)}><Trash2 size={16} /></button>
                 </div>
               </div>
@@ -70,10 +70,11 @@ export default function CartPanel() {
         </ul>
         <div className="sticky -bottom-3 z-10 -mx-4 -mb-4 space-y-3 rounded-b-2xl border-t border-orange-100 bg-white p-4">
         <dl className="space-y-1 text-sm">
-          <div className="flex justify-between text-muted"><dt>Subtotal</dt><dd>₹{cart.total}</dd></div>
-          <div className="flex justify-between text-lg font-bold"><dt>Total</dt><dd>₹{cart.total}</dd></div>
+          <div className="flex justify-between text-muted"><dt>Item subtotal</dt><dd>₹{cart.total}</dd></div>
+          <div className="flex justify-between text-muted"><dt>Delivery fee and taxes</dt><dd>None</dd></div>
+          <div className="flex justify-between border-t border-orange-100 pt-1 text-lg font-bold"><dt>Total</dt><dd>₹{cart.total}</dd></div>
         </dl>
-        <p className="text-xs text-muted">This demo has no delivery fee or taxes.</p>
+        <p className="text-xs text-muted">This demo has no fees. Nothing is ordered until you confirm a preview.</p>
         {cart.warning && <p className="text-xs text-error">{cart.warning}</p>}
         <div className="flex gap-2">
           <button className="btn flex-1" disabled={busy !== ''} onClick={() => run('preview', async () => setPreview(await api('/orders/preview', 'POST', {})))}>

@@ -37,7 +37,7 @@ function Password({ label, autoComplete, error }: { label: string; autoComplete:
     <div>
       <label className="label" htmlFor="password">{label}</label>
       <div className="relative">
-        <input id="password" className="input pr-12" name="password" type={shown ? 'text' : 'password'} required maxLength={100} autoComplete={autoComplete} aria-invalid={Boolean(error)} aria-describedby={error ? 'password-error' : undefined} />
+        <input id="password" className="input pr-12" name="password" type={shown ? 'text' : 'password'} required minLength={autoComplete === 'new-password' ? 8 : undefined} maxLength={100} autoComplete={autoComplete} aria-invalid={Boolean(error)} aria-describedby={error ? 'password-error' : undefined} />
         <button type="button" className="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center text-muted" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={() => setShown(!shown)}>
           {shown ? <EyeOff size={18} /> : <Eye size={18} />}
         </button>

@@ -38,16 +38,23 @@ export default function PreviewCard({ preview, onPlaced, superseded }: { preview
 
   return (
     <section aria-label="Order preview" className={`animate-rise space-y-2 rounded-2xl border bg-white p-4 text-sm shadow-sm ${invalid && state !== 'placed' ? 'border-gray-200 opacity-70' : 'border-brand'}`}>
-      <p className="flex justify-between gap-2 font-semibold"><span>Order preview · {preview.restaurant?.name}</span></p>
+      <p className="flex items-start justify-between gap-2 font-semibold">
+        <span>Order preview · {preview.restaurant?.name}</span>
+        {invalid && state !== 'placed' && <span className="shrink-0 rounded-full bg-gray-200 px-2 text-xs text-ink">{invalid.includes('expired') ? 'Expired' : 'No longer valid'}</span>}
+      </p>
       <ul className="divide-y divide-orange-50">
         {preview.items.map((i: any) => (
           <li key={i.dish_id} className="flex justify-between gap-2 py-1">
-            <span>{i.quantity} × {i.name}{i.allergens.length > 0 && <span className="text-xs text-muted"> · contains {i.allergens.join(', ')}</span>}</span>
+            <span>{i.quantity} × {i.name}{i.allergens.length > 0 && <span className="text-xs text-muted"> · contains {i.allergens.join(', ').replaceAll('_', ' ')}</span>}</span>
             <span>₹{i.line_total}</span>
           </li>
         ))}
       </ul>
-      <p className="flex justify-between text-base font-bold"><span>Total</span><span>₹{preview.total}</span></p>
+      <div className="border-t border-orange-100 pt-2">
+        <p className="flex justify-between text-muted"><span>Item subtotal</span><span>₹{preview.total}</span></p>
+        <p className="flex justify-between text-muted"><span>Delivery fee and taxes</span><span>None</span></p>
+        <p className="flex justify-between text-base font-bold"><span>Total</span><span>₹{preview.total}</span></p>
+      </div>
       <p className="text-xs text-muted">Deliver to {preview.address} · about {preview.eta.eta_minutes} min (estimate)</p>
       {state === 'placed' ? <p className="font-semibold text-green-700">Order placed.</p> : invalid ? (
         <p className="rounded-lg bg-gray-100 px-2 py-1 text-xs text-muted">{invalid}</p>

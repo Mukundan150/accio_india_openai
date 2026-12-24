@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowDown, Check, Clock, Flame, Leaf, Loader2, MapPin, Mic, PackageSearch, Plus, Repeat, Send, Square, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowDown, Check, Clock, Flame, Leaf, Loader2, MapPin, Mic, PackageSearch, Repeat, Send, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { api, cartChanged, stream } from '../api';
 import { canListen, canSpeak, listen, speak, speechLang } from '../speech';
 import FoodCard from '../components/FoodCard';
@@ -17,6 +17,22 @@ const LABELS: Record<string, string> = {
   update_cart_item: 'Updating your cart', clear_cart: 'Emptying your cart', view_cart: 'Checking your cart',
   preview_order: 'Preparing the order preview', place_order: 'Placing your order', track_order: 'Tracking your order', cancel_order: 'Cancelling your order',
 };
+const DONE: Record<string, string> = {
+  search_restaurants: 'Searched restaurants', get_menu: 'Read the menu', add_to_cart: 'Added to cart',
+  update_cart_item: 'Updated the cart', clear_cart: 'Emptied the cart', view_cart: 'Checked the cart',
+  preview_order: 'Previewed the order', place_order: 'Placed the order', track_order: 'Tracked the order', cancel_order: 'Cancelled the order',
+};
+
+/** One line per kind of step: repeats are counted instead of listed again. */
+function steps(trace: any[]) {
+  const seen = new Map<string, { label: string; count: number; ok: boolean }>();
+  for (const t of trace) {
+    const step = seen.get(t.name) ?? { label: DONE[t.name] ?? t.name, count: 0, ok: true };
+    seen.set(t.name, { ...step, count: step.count + 1, ok: t.ok });
+  }
+  return [...seen.values()].map((s) => ({ ...s, label: s.count > 1 ? `${s.label} ×${s.count}` : s.label }));
+}
+
 const IDEAS = [
   ['Something spicy under ₹300', Flame], ['Vegetarian lunch within 20 minutes', Leaf], ['Suggest my usual order', Repeat],
   ['Mujhe kuch spicy veg chahiye', Clock], ['Where is my order?', PackageSearch],
@@ -141,33 +157,30 @@ export default function Chat() {
   const firstName = profile?.full_name && profile.full_name !== 'Evaluation user' ? profile.full_name.split(' ')[0] : '';
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
+    <div className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col">
       <header className="flex items-center gap-3 border-b border-orange-100 py-2">
         <Avatar />
         <div className="min-w-0 flex-1">
           <p className="font-bold leading-tight">Genie</p>
           <p className="truncate text-xs text-muted">Orders only after you approve</p>
         </div>
-        {(messages.length > 0 || id) && (
-          <button type="button" className="btn-ghost" onClick={() => navigate('/', { state: { fresh: Date.now() } })}><Plus size={14} aria-hidden />New chat</button>
-        )}
       </header>
       <div ref={scroller} onScroll={onScroll} className="relative min-h-0 flex-1 space-y-5 overflow-y-auto py-4">
         {loading && <Skeleton rows={3} className="h-16" />}
         {!loading && messages.length === 0 && !id && (
-          <div className="animate-rise space-y-4">
-            <div className="rounded-3xl bg-brand-dark p-5 text-white sm:p-6">
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{suggestions?.salutation ?? 'Hello'}{firstName ? `, ${firstName}` : ''} 👋</h1>
-              <p className="mt-1 text-orange-50">{suggestions?.greeting ?? 'What are you craving?'}</p>
+          <div className="animate-rise space-y-3">
+            <div className="rounded-2xl bg-brand-dark px-4 py-3 text-white">
+              <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{suggestions?.salutation ?? 'Hello'}{firstName ? `, ${firstName}` : ''} 👋</h1>
+              <p className="text-sm text-orange-50">{suggestions?.greeting ?? 'What are you craving?'}</p>
               {profile?.city && (
-                <Link to="/profile" className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-full bg-black/15 px-3 text-sm hover:bg-black/25">
+                <Link to="/profile" className="mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-full bg-black/15 px-3 text-sm hover:bg-black/25">
                   <MapPin size={14} aria-hidden />Delivering in {profile.city} · change
                 </Link>
               )}
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {IDEAS.map(([idea, Icon]) => (
-                <button key={idea} className="btn-ghost !justify-start gap-3 !py-3 text-left" disabled={busy} onClick={() => send(idea)}>
+                <button key={idea} className="btn-ghost h-14 !justify-start gap-3 text-left" disabled={busy} onClick={() => send(idea)}>
                   <Icon size={18} className="shrink-0 text-brand-dark" aria-hidden />{idea}
                 </button>
               ))}
@@ -176,8 +189,8 @@ export default function Chat() {
             {suggestions?.dishes.length > 0 && (
               <section aria-label="Suggested for you" className="space-y-2">
                 <h2 className="text-lg font-bold">Suggested for you</h2>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {suggestions.dishes.map((d: any) => <FoodCard key={d.dish_id} dish={d} note={d.reason} />)}
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3">
+                  {suggestions.dishes.map((d: any) => <FoodCard key={d.dish_id} dish={d} note={d.reason} row />)}
                 </div>
               </section>
             )}
@@ -201,7 +214,7 @@ export default function Chat() {
               <div className="min-w-0 flex-1 space-y-2">
               {(m.meta?.trace?.length ?? 0) > 0 && (
                 <details className="text-xs text-muted">
-                  <summary className="cursor-pointer py-1">{m.meta!.trace!.length} tool calls · {m.meta!.trace!.map((t) => LABELS[t.name] ?? t.name).join(' → ')}</summary>
+                  <summary className="cursor-pointer py-1">{steps(m.meta!.trace!).map((s) => s.label).join(' → ')}</summary>
                   {m.meta!.trace!.map((t, n) => (
                     <details key={n} className="ml-3 mt-1">
                       <summary className={`cursor-pointer ${t.ok ? '' : 'text-error'}`}>{t.name}: {outcome(t)}</summary>
@@ -212,21 +225,21 @@ export default function Chat() {
               )}
               {m.running && (
                 <div role="status" className="w-fit space-y-1 rounded-2xl border border-orange-100 bg-white px-3 py-2 text-sm text-muted shadow-sm">
-                  {m.meta?.trace?.map((t, n) => (
-                    <p key={n} className="flex items-center gap-2">
-                      {t.ok ? <Check size={14} className="text-success" aria-hidden /> : <X size={14} className="text-error" aria-hidden />}{LABELS[t.name] ?? t.name}
+                  {steps(m.meta?.trace ?? []).map((s) => (
+                    <p key={s.label} className="flex items-center gap-2">
+                      {s.ok ? <Check size={14} className="text-success" aria-hidden /> : <X size={14} className="text-error" aria-hidden />}{s.label}
                     </p>
                   ))}
                   <p className="flex items-center gap-2"><Loader2 size={14} className="animate-spin text-brand" aria-hidden />{m.running}…</p>
                 </div>
               )}
               {m.content && (
-                <div className="max-w-full animate-rise space-y-3 break-words rounded-2xl rounded-bl-sm border border-orange-100 bg-white px-4 py-3 text-sm shadow-sm sm:max-w-full">
+                <div className={`max-w-full animate-rise space-y-2 break-words rounded-2xl rounded-bl-sm border border-orange-100 bg-white px-3 py-2.5 text-sm shadow-sm ${offer.dishes.length > 1 ? '' : 'w-fit'}`}>
                   {offer.text && <Markdown text={offer.text} />}
                   {offer.dishes.length > 0 && (
-                    <div className="grid gap-3 md:grid-cols-2">
+                    <div className={offer.dishes.length > 1 ? 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-3' : 'max-w-md'}>
                       {offer.dishes.map((d) => (
-                        <FoodCard key={d.dish_id} dish={d} disabled={busy} onOrder={() => send(`Order 1 ${d.name} from ${d.restaurant_name}`, d.dish_id)} />
+                        <FoodCard key={d.dish_id} dish={d} row={offer.dishes.length === 1} disabled={busy} onOrder={() => send(`Order 1 ${d.name} from ${d.restaurant_name}`, d.dish_id)} />
                       ))}
                     </div>
                   )}
