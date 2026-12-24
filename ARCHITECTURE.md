@@ -158,8 +158,11 @@ cart from another restaurant (`replace_cart`) drops the dishes and keeps the lim
 **Delivery estimate.** Slowest preparation time in the cart (dishes cook in parallel) plus travel: straight-line
 distance at `DELIVERY_SPEED_KMPH` (22), rounded up. A user without coordinates is placed at the city centre.
 
-**Availability.** A restaurant takes orders when the dataset says `is_open`, checked at add, quantity increase,
-preview and placement. `open_hours` is shown but **not** enforced. The dataset has no per-dish availability.
+**Availability.** The dataset flag `is_open` alone decides, as the challenge brief requires. A closed restaurant is
+left out of search (unless `include_closed`) and refused at add, quantity increase, preview and placement.
+`open_hours` is a text range in India time such as `10:00-23:00` or `18:00-02:00`; it is shown and **not**
+enforced, so ordering works at any hour. The dataset has no per-dish availability. Tests in
+`tests/availability.test.ts` fix the clock at several times to prove this.
 
 **Preview and placement.** `preview_order` validates the cart and stores a snapshot with cart and profile
 versions under the hash of a random ID. `place_order` runs in one transaction: lock the cart row, check owner,
