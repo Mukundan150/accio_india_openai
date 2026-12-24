@@ -124,8 +124,27 @@ export function createApp(llm: LlmProvider | null = providerFromEnv()) {
   api.delete('/preferences', async (req, res) => { await resetPreferences(req.userId); res.json(await getPreferences(req.userId)); });
   api.get('/suggestions', async (req, res) => void res.json(await getSuggestions(req.userId)));
 
-  api.get('/conversations', async (req, res) => void res.json(
-    await db.query('select id, title, created_at from conversations where user_id=$1 order by created_at desc limit 30', [req.userId])));
+  api.get('/conversations', async (req, res) => {
+    const q = z.string().trim().max(80).optional().parse(req.query.q) ?? '';
+    // What the user typed is matched literally, so % and _ are escaped.
+    const pattern = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    res.json(await db.query('select id, title, created_at from conversations where user_id=$1 and title ilike $2 order by created_at desc limit 30', [req.userId, pattern]));
+  });
+  /** Runs a change on one conversation, only if it belongs to the caller. */
+  const ownConversation = async (sql: string, userId: string, rawId: unknown, ...values: unknown[]) => {
+    const rows = await db.query(sql, [z.uuid().parse(rawId), userId, ...values]);
+    if (!rows.length) throw new AppError('NOT_FOUND', 'No such conversation.', 404);
+    return rows[0];
+  };
+  api.patch('/conversations/:id', async (req, res) => {
+    const { title } = z.object({ title: z.string().trim().min(1).max(80) }).parse(req.body);
+    res.json(await ownConversation('update conversations set title=$3 where id=$1 and user_id=$2 returning id, title, created_at', req.userId, req.params.id, title));
+  });
+  api.delete('/conversations/:id', async (req, res) => {
+    // Its messages go with it. Orders placed from the chat are separate records and stay.
+    await ownConversation('delete from conversations where id=$1 and user_id=$2 returning id', req.userId, req.params.id);
+    res.json({ ok: true });
+  });
   api.get('/conversations/:id', async (req, res) => {
     const id = z.uuid().parse(req.params.id);
     const owned = await db.query('select 1 from conversations where id=$1 and user_id=$2', [id, req.userId]);

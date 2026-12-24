@@ -195,6 +195,29 @@ describe('agent orchestration', () => {
     expect(yes.find('order').status).toBe('PLACED');
   });
 
+  it('searches, renames and deletes only the caller\u2019s own conversations', async () => {
+    const token = await s.evalToken();
+    script = ['Hello.'];
+    const { conversation } = await s.chat(token, 'dinner for 100% hungry people');
+    const list = async (q: string, t = token) => (await s.call('GET', `/api/conversations?q=${encodeURIComponent(q)}`, t)).body;
+    expect(await list('HUNGRY')).toHaveLength(1);
+    expect(await list('100%')).toHaveLength(1);
+    expect(await list('1_0')).toHaveLength(0);
+
+    const stranger = await s.evalToken();
+    const path = `/api/conversations/${conversation}`;
+    expect((await s.call('PATCH', path, stranger, { title: 'mine now' })).status).toBe(404);
+    expect((await s.call('DELETE', path, stranger)).status).toBe(404);
+    expect(await list('hungry', stranger)).toHaveLength(0);
+
+    expect((await s.call('PATCH', path, token, { title: '   ' })).status).toBe(400);
+    expect((await s.call('PATCH', path, token, { title: 'Friday dinner' })).body.title).toBe('Friday dinner');
+    expect(await list('friday')).toHaveLength(1);
+    expect((await s.call('DELETE', path, token)).status).toBe(200);
+    expect((await s.call('GET', path, token)).status).toBe(404);
+    expect(await list('')).toHaveLength(0);
+  });
+
   it('keeps conversations private', async () => {
     script = ['hi'];
     const mine = await s.chat(await s.evalToken(), 'hello there');

@@ -2,7 +2,7 @@ import { StrictMode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Compass, LogOut, Menu as MenuIcon, MessageSquare, PanelLeftClose, PanelLeftOpen, PanelRightClose, Plug, Plus, Receipt, ShoppingBag, User, X,
+  Compass, LogOut, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, PanelRightClose, Plug, Plus, Receipt, ShoppingBag, User, X,
 } from 'lucide-react';
 import { api, session } from './api';
 import { CartProvider, useCart } from './cart';
@@ -10,6 +10,7 @@ import { loginUrl, safeNext } from './lib/redirect';
 import Auth, { ResetPassword } from './pages/Auth';
 import Chat from './pages/Chat';
 import CartPanel from './components/CartPanel';
+import Conversations from './components/Conversations';
 import { PHOTOS } from './components/FoodArt';
 import Skeleton from './components/Skeleton';
 import './index.css';
@@ -51,7 +52,7 @@ function Drawer({ label, side, onClose, children }: { label: string; side: 'left
   );
 }
 
-function Sidebar({ collapsed, chats, name }: { collapsed: boolean; chats: any[]; name: string }) {
+function Sidebar({ collapsed, name }: { collapsed: boolean; name: string }) {
   const navigate = useNavigate();
   const logout = async () => {
     await api('/auth/logout', 'POST', {}).catch(() => {});
@@ -69,12 +70,7 @@ function Sidebar({ collapsed, chats, name }: { collapsed: boolean; chats: any[];
         <NavLink key={to} className={link} to={to} title={label} aria-label={label}><Icon size={18} aria-hidden />{!collapsed && label}</NavLink>
       ))}
       <div className="relative min-h-0 flex-1 overflow-y-auto">
-        {!collapsed && chats.length > 0 && <p className="label mt-3 px-3">Recent conversations</p>}
-        {!collapsed && chats.map((c) => (
-          <NavLink key={c.id} className={link} to={`/chat/${c.id}`} title={c.title}>
-            <MessageSquare size={14} className="shrink-0" aria-hidden /><span className="truncate">{c.title}</span>
-          </NavLink>
-        ))}
+        {!collapsed && <Conversations link={link} />}
       </div>
       <div className="border-t border-orange-100 pt-2">
         {!collapsed && Object.keys(PHOTOS).length > 0 && <Link to="/credits" className="block px-3 py-1 text-xs text-muted underline">Photo credits</Link>}
@@ -93,19 +89,12 @@ function Layout() {
   const [cartOpen, setCartOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(localStorage.getItem('sidebar') === 'collapsed');
   const [cartHidden, setCartHidden] = useState(localStorage.getItem('cartPanel') === 'collapsed');
-  const [chats, setChats] = useState<any[]>([]);
   const [name, setName] = useState('');
   const { pathname, state } = useLocation();
   const { cart } = useCart();
   const count = cart?.items.reduce((n: number, i: any) => n + i.quantity, 0) ?? 0;
 
-  useEffect(() => {
-    const load = () => api('/conversations').then(setChats).catch(() => {});
-    load();
-    api('/profile').then((p) => setName(p.full_name || p.email || '')).catch(() => {});
-    window.addEventListener('conversations-changed', load);
-    return () => window.removeEventListener('conversations-changed', load);
-  }, []);
+  useEffect(() => { api('/profile').then((p) => setName(p.full_name || p.email || '')).catch(() => {}); }, []);
   useEffect(() => { setNav(false); setCartOpen(false); }, [pathname, state]);
   const toggle = () => { localStorage.setItem('sidebar', collapsed ? 'open' : 'collapsed'); setCollapsed(!collapsed); };
   const logo = <Link to="/" className="font-bold">🧞 Twiggy <span className="text-brand-dark">Genie</span></Link>;
@@ -134,9 +123,9 @@ function Layout() {
             {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           </button>
         </div>
-        <div className="min-h-0 flex-1"><Sidebar collapsed={collapsed} chats={chats} name={name} /></div>
+        <div className="min-h-0 flex-1"><Sidebar collapsed={collapsed} name={name} /></div>
       </div>
-      {nav && <Drawer label="Menu" side="left" onClose={() => setNav(false)}><div className="h-[calc(100dvh-5rem)]"><Sidebar collapsed={false} chats={chats} name={name} /></div></Drawer>}
+      {nav && <Drawer label="Menu" side="left" onClose={() => setNav(false)}><div className="h-[calc(100dvh-5rem)]"><Sidebar collapsed={false} name={name} /></div></Drawer>}
       <main id="main" tabIndex={-1} className={`relative min-h-0 min-w-0 flex-1 px-3 sm:px-5 ${chatPage ? 'flex flex-col' : 'overflow-y-auto py-4'}`}>
         <Suspense fallback={<Skeleton rows={3} />}>
         <Routes>
