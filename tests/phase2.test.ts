@@ -10,7 +10,7 @@ import type { LlmProvider, Turn } from '../backend/src/agent/llm.js';
 
 type Server = Awaited<ReturnType<typeof startServer>>;
 const PASSWORD = 'correct-horse-1';
-const account = (email: string, password = PASSWORD) => ({ email, password, city: 'Bengaluru', diet: 'nonveg' });
+const account = (email: string, password = PASSWORD) => ({ email, password, full_name: 'Test User', city: 'Bengaluru', diet: 'nonveg' });
 const defaults = { ...config, supabase: { ...config.supabase } };
 /** Every test starts from the real defaults, whatever the one before changed. */
 afterEach(() => Object.assign(config, defaults, { supabase: { ...defaults.supabase } }));
@@ -31,12 +31,31 @@ describe('with Supabase sign-in', () => {
   let fake: Awaited<ReturnType<typeof startFakeSupabase>>;
   beforeAll(async () => { fake = await startFakeSupabase(); s = await startServer(); });
   afterAll(async () => { await s.stop(); fake.stop(); });
-  beforeEach(() => { Object.assign(config.supabase, { url: fake.url, anonKey: 'anon', serviceKey: 'service' }); });
+  beforeEach(() => {
+    Object.assign(config.supabase, { url: fake.url, anonKey: 'anon', serviceKey: 'service' });
+    config.passwordReset = true;
+  });
 
   const register = (email: string) => s.call('POST', '/api/auth/register', undefined, account(email));
   const login = (email: string, password = PASSWORD) => s.call('POST', '/api/auth/login', undefined, { email, password });
   const forgot = (email: string) => s.call('POST', '/api/auth/forgot', undefined, { email });
   const reset = (body: object) => s.call('POST', '/api/auth/reset', undefined, body);
+
+  it('requires a nonblank name on registration before creating a provider user', async () => {
+    for (const full_name of [undefined, '', '   ']) {
+      const result = await s.call('POST', '/api/auth/register', undefined, { ...account('no-name@example.test'), full_name });
+      expect(result.status).toBe(400);
+    }
+    expect(fake.users.has('no-name@example.test')).toBe(false);
+  });
+
+  it('blocks recovery requests and password changes when recovery is disabled', async () => {
+    config.passwordReset = false;
+    const before = fake.outbox.length;
+    expect((await forgot('disabled@example.test')).status).toBe(501);
+    expect((await reset({ token_hash: 'a'.repeat(32), password: PASSWORD })).status).toBe(501);
+    expect(fake.outbox).toHaveLength(before);
+  });
 
   it('changes a password only with a recovery credential, once, and ends every session', async () => {
     const token = (await register('reset@example.test')).body.token;

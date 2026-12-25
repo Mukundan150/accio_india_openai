@@ -31,7 +31,7 @@ describe('authentication', () => {
     expect((await s.call('GET', '/api/cart', 'nope')).status).toBe(401);
   });
   it('registers, logs in and logs out', async () => {
-    const account = { email: 'a@example.com', password: 'test-password-1', city: 'Pune', diet: 'veg', allergens: ['milk'] };
+    const account = { email: 'a@example.com', password: 'test-password-1', full_name: 'Test User', city: 'Pune', diet: 'veg', allergens: ['milk'] };
     const { body } = await s.call('POST', '/api/auth/register', undefined, account);
     expect((await s.call('GET', '/api/profile', body.token)).body.allergens).toEqual(['dairy']);
     expect((await s.call('POST', '/api/auth/register', undefined, account)).status).toBe(400); // deliberately does not say the address is taken

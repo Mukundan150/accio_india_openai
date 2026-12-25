@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { PGlite } from '@electric-sql/pglite';
 import { config } from '../config.js';
+import { redact } from '../security/log.js';
 
 export type Query = <T = any>(sql: string, params?: unknown[]) => Promise<T[]>;
 
@@ -22,7 +23,7 @@ function postgres(url: string): Db {
   // Without time limits an unreachable database would leave requests hanging for ever.
   const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 10_000, query_timeout: 30_000 });
   // Without this handler, a dropped idle connection would crash the process. The pool reconnects.
-  pool.on('error', (error) => console.error('Idle database connection lost:', error.message));
+  pool.on('error', (error) => console.error('Idle database connection lost:', redact(error.message)));
   return {
     query: async (sql, params) => (await pool.query(sql, params as any[])).rows,
     async tx(fn) {

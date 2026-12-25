@@ -69,7 +69,8 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
       await new Promise((r) => setTimeout(r, retryDelayMs(detail, attempt)));
       continue;
     }
-    console.error('LLM request failed', response.status, detail.slice(0, 500));
+    // Provider error bodies are untrusted and can contain credentials or request data.
+    console.error('LLM request failed', response.status);
     if (usedUp) throw new LlmError('The AI assistant has used up today\u2019s quota. You can still browse, use your cart, order and track orders.');
     throw new LlmError(response.status === 429 ? 'The AI provider rate limit was reached. Try again shortly.' : `The AI provider returned an error (${response.status}).`);
   }

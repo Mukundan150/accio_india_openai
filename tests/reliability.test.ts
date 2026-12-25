@@ -35,6 +35,14 @@ describe('model provider failures', () => {
     expect(out.calls).toBe(1);
     expect((out.result as Error).message).toContain('used up today');
   });
+
+  it('does not log untrusted provider error bodies', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await turn([[400, 'sensitive-provider-response']]);
+      expect(log.mock.calls.flat().join(' ')).not.toContain('sensitive-provider-response');
+    } finally { log.mockRestore(); }
+  });
 });
 
 describe('the app without a working model', () => {

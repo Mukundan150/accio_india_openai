@@ -145,7 +145,7 @@ describe('authentication and the evaluation token', () => {
 
   it('accepts an ordinary account token too', async () => {
     const res = await s.call('POST', '/api/auth/register', undefined,
-      { email: 'mcp-account@example.test', password: 'a-test-password-1', city: 'Pune', diet: 'veg' });
+      { email: 'mcp-account@example.test', password: 'a-test-password-1', full_name: 'Test User', city: 'Pune', diet: 'veg' });
     expect((await rpc(res.body.token, view)).status).toBe(200);
   });
 

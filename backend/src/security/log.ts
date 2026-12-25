@@ -6,6 +6,7 @@ export function securityEvent(event: string, fields: Record<string, unknown> = {
 /** For text that comes from elsewhere, such as a database error, before it is logged. */
 export const redact = (text: string) =>
   text
+    .replace(/\bAIza[\w-]{30,}/g, '[redacted-google-key]')
     .replace(/\b(tg[se]|conf|sb_secret|sb_publishable)_[\w-]+/g, '$1_[redacted]')
     .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[redacted-jwt]')
     .replace(/[^\s"'<>]+@[^\s"'<>]+\.\w+/g, '[redacted-email]')

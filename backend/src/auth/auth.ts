@@ -95,7 +95,8 @@ export async function resendVerification(body: unknown, origin: string) {
 }
 
 export async function register(body: unknown, origin = '') {
-  const input = credentials.extend(profileInput.shape).parse(body);
+  const input = credentials.extend(profileInput.shape)
+    .extend({ full_name: z.string().trim().min(1).max(80) }).parse(body);
   const email = input.email.toLowerCase();
   const verify = verificationRequired();
   // With verification on, a taken address gets the same answer as a new one.
@@ -173,8 +174,8 @@ const resetUnavailable = () => new AppError('NOT_AVAILABLE', 'Password reset is 
 
 /** Answers the same way whether or not the address has an account. */
 export async function requestPasswordReset(body: unknown, origin: string) {
+  if (!config.passwordReset || !supabaseEnabled()) throw resetUnavailable();
   const { email } = z.object({ email: z.email().max(120) }).parse(body);
-  if (!supabaseEnabled()) throw resetUnavailable();
   const { error } = await supabase(config.supabase.anonKey).auth.resetPasswordForEmail(email.toLowerCase(),
     origin ? { redirectTo: `${origin}/reset-password` } : {});
   if (error) securityEvent('reset_email_failed', { reason: error.code ?? error.status });
@@ -186,8 +187,8 @@ export async function requestPasswordReset(body: unknown, origin: string) {
  * Every existing session of the user ends.
  */
 export async function resetPassword(body: unknown) {
+  if (!config.passwordReset || !supabaseEnabled()) throw resetUnavailable();
   const input = z.object({ token_hash: z.string().min(20).max(500), password: credentials.shape.password }).parse(body);
-  if (!supabaseEnabled()) throw resetUnavailable();
   const { data } = await supabase(config.supabase.anonKey).auth.verifyOtp({ type: 'recovery', token_hash: input.token_hash });
   if (!data.user || !data.session) {
     securityEvent('password_reset_rejected');

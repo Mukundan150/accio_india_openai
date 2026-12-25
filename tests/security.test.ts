@@ -10,7 +10,7 @@ import { db } from '../backend/src/database/db.js';
 import { sha256 } from '../backend/src/auth/auth.js';
 
 type Server = Awaited<ReturnType<typeof startServer>>;
-const account = (email: string) => ({ email, password: 'correct-horse-1', city: 'Bengaluru', diet: 'nonveg' });
+const account = (email: string) => ({ email, password: 'correct-horse-1', full_name: 'Test User', city: 'Bengaluru', diet: 'nonveg' });
 const rpc = (name: string, args: object = {}, id = 1) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
 
 /** A raw request, for headers, statuses and bodies the JSON helper would hide. */

@@ -175,9 +175,13 @@ export default function Auth() {
 /** Opened from the emailed link, which carries a one-time token after the # (never sent to servers or logs). */
 export function ResetPassword() {
   const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get('token_hash') ?? '');
+  const [canReset, setCanReset] = useState<boolean | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (location.hash) history.replaceState(null, '', location.pathname); }, []);
+  useEffect(() => {
+    api('/auth/config').then((c) => setCanReset(c.password_reset === true)).catch(() => setCanReset(false));
+  }, []);
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -192,8 +196,10 @@ export function ResetPassword() {
   return (
     <Shell>
       <form onSubmit={submit} className="card space-y-4 p-6">
-        <h1 className="title">Choose a new password</h1>
-        {token ? <><Password label="New password (8+ characters)" autoComplete="new-password" /><Alert text={error} /><Submit busy={busy}>Change password</Submit></>
+        <h1 className="title">{canReset === false ? 'Password reset unavailable' : 'Choose a new password'}</h1>
+        {canReset === null ? <p role="status">Loading…</p>
+          : !canReset ? <Alert text="Password reset is not available on this server." />
+          : token ? <><Password label="New password (8+ characters)" autoComplete="new-password" /><Alert text={error} /><Submit busy={busy}>Change password</Submit></>
           : <Alert text="This reset link is missing or has expired." />}
         <a className={linkButton} href="/login">Back to log in</a>
       </form>
