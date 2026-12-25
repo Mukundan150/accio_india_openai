@@ -9,6 +9,9 @@ flowchart TD
   External[Claude, Cursor, Inspector] --> MCP
   MCP --> Commerce[Commerce services + rules]
   API --> Commerce
+  API --> Auth[Authentication and profile]
+  Auth --> Supabase[Supabase Auth]
+  Auth --> DB
   Commerce --> DB[(Postgres: Supabase or PGlite)]
   Worker[Order simulator, every 2s] --> DB
 ```
@@ -29,7 +32,11 @@ flowchart TD
 | `agent/intents.ts` | Requests read by code, and checks on what the model says |
 | `app.ts` | HTTP routes, SSE, rate limits, errors |
 
-The frontend (`frontend/src`) is pages plus a few components; `api.ts` handles REST and SSE.
+The React frontend (`frontend/src`) uses React Router in `main.tsx` for authenticated navigation and
+lazy-loaded pages. `api.ts` handles bearer tokens, JSON REST requests and SSE parsing. `cart.tsx`
+provides shared cart state. `pages/Chat.tsx` renders streamed text and tool traces, `CartPanel.tsx`
+and `PreviewCard.tsx` show server-computed totals, and `OrderTracker.tsx` subscribes to order changes.
+Express serves the built frontend in production.
 
 ## Data model
 
@@ -50,7 +57,7 @@ erDiagram
   conversations ||--o{ messages : contains
 ```
 
-Money is whole rupees in integers. Order items copy name and price. Preference memory is computed from
+The separate `rate_limits` table persists throttling counters. Money is whole rupees in integers. Order items copy name and price. Preference memory is computed from
 delivered orders, so there is no separate table to drift. RLS is on with no policies: the backend connects as
 table owner and filters by user ID in every query; Supabase's public REST API gets nothing.
 
@@ -59,6 +66,10 @@ table owner and filters by user ID in every query; Supabase's public REST API ge
 All clients use opaque bearer tokens, stored as SHA-256 hashes. Supabase Auth, when configured, verifies
 passwords; the app then issues its own token, so web, eval and MCP share one verification path.
 `/mcp` is stateless: each POST builds a server bound to the authenticated user. No tool accepts a user ID.
+The web client keeps the token in localStorage, with the corresponding hash and expiry in `auth_tokens`.
+Account sessions last seven days, evaluation tokens 60 days, and logout revokes the current token.
+Supabase RLS denies public-role row access with no policies, but broad existing table and sequence grants
+remain pending a permission-only review described in [Phase 2 sign-off](docs/PHASE2_SIGNOFF.md).
 
 ## MCP server
 
@@ -171,6 +182,25 @@ insert the order and its items and empty the cart. A failed check rolls back, le
 `orders.confirmation_hash` is also unique, so retries and simultaneous requests create one order. Repeating a
 used confirmation is refused with the ID of the order it placed.
 
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant B as Commerce backend
+  participant D as PostgreSQL
+  C->>B: preview_order
+  B->>D: Validate cart and store hashed confirmation (5 min TTL)
+  B-->>C: Preview, total and confirmation ID
+  Note over C: Show preview and collect user approval
+  C->>B: place_order(id, acknowledgements)
+  B->>D: Lock cart and confirmation; revalidate versions and rules
+  alt Valid unused confirmation
+    B->>D: Consume confirmation, insert order and clear cart atomically
+    B-->>C: Order ID and status
+  else Invalid or changed
+    B-->>C: Error, request new preview when appropriate
+  end
+```
+
 ## Order lifecycle
 
 ```
@@ -223,7 +253,8 @@ controls above do not depend on the model behaving.
 * **Simulator.** Each run is scheduled after the last one ends, so runs cannot pile up.
 * **Model failures.** At most three attempts; none after a used-up daily quota. A failed turn reports an error,
   keeps any cart change it already made, says so, and never claims an order.
-* **Logs.** Server errors carry a request id that the response also shows. No tokens, passwords or bodies.
+* **Logs.** Server errors carry a request id that the response also shows. Known credential patterns
+  are redacted and raw provider error bodies are suppressed.
 
 ## Database migrations
 

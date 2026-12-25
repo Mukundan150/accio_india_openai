@@ -1,24 +1,35 @@
 # 🧞 Twiggy Genie
 
-Order food from any AI assistant over MCP. Twiggy is a fictional food delivery platform in six Indian cities;
+Order food from an MCP-capable AI assistant. Twiggy is a fictional food delivery platform in six Indian cities;
 Genie is its ordering assistant. One Express server provides the commerce API, the MCP server, the agent and the web app.
 
 **Live app:** https://accio-india-openai.onrender.com
 **MCP endpoint:** https://accio-india-openai.onrender.com/mcp
 **Evaluation token:** `POST https://accio-india-openai.onrender.com/api/eval/token`
 
+The stack is React, TypeScript and Vite on the frontend, Express and the official MCP TypeScript SDK on
+the backend, Supabase Auth and PostgreSQL in production, PGlite locally, and Gemini 3.5 Flash-Lite for
+tool calling. Genie connects to the same MCP endpoint external clients use. The shared commerce layer
+validates every cart and order. See [architecture](ARCHITECTURE.md), [submission checklist](docs/PHASE7_SUBMISSION.md)
+and [walkthrough preparation](docs/WALKTHROUGH.md).
+
 ## Status (25 December 2026)
 
 | Area | State |
 | --- | --- |
 | Commerce API, guardrails, order lifecycle, MCP server | Built; covered by automated tests |
-| Web app | Built; registration, cart, preview, checkout, tracking and explore clicked through locally |
-| Agent with a real LLM | Run locally with `gemini-3.5-flash-lite` |
+| Web app | Production signup, login, profile, refresh and logout verified; local cart and tracking UI exercised |
+| Agent with a real LLM | 12/12 focused production checks on `d5febfd` |
 | Evaluations on `intents.json` | 37/40 intents and 9/9 scenarios passed on the isolated live-model run |
 | Supabase Postgres and Supabase Auth | Tested against a real project (see below) |
 | Deployment | Live on Render (see below); the Dockerfile is untested |
 | Voice input and speech output | Built on browser APIs; **not tested with a microphone** |
 | Group ordering | Not implemented |
+
+Authentication uses a server-issued opaque bearer token after Supabase password authentication. For a
+browser test, create a fresh account with your own email and a password of at least eight characters.
+Email verification is disabled in production. Automated evaluators can use the token endpoint below,
+which creates a fresh isolated profile without sign-in. No shared password is required.
 
 ## Quick start
 
@@ -31,7 +42,7 @@ npm run build
 npm start               # http://localhost:3000
 ```
 
-With no `DATABASE_URL`, the server uses an embedded Postgres ([PGlite](https://pglite.dev)) in `.data/`,
+The JSON dataset is bundled in `dataset/` with 120 restaurants, 3,000 dishes and 40 intents. With no `DATABASE_URL`, the server uses an embedded Postgres ([PGlite](https://pglite.dev)) in `.data/`,
 applies `supabase/migrations/`, and seeds the catalogue on first start.
 For development with reload: `npm run dev` (web on http://localhost:5173).
 
@@ -242,8 +253,10 @@ Run against the deployed app (build `b5ffd92`) on 24 December 2026, with evaluat
 | Token logout | The token is refused afterwards |
 | Login page | No password reset link |
 
-**Not verified on the live app:** Genie chat (the Gemini daily quota was used up), sign-up and password login in
-the browser (checked locally only), restart recovery, confirmation expiry and voice with a real microphone.
+Subsequent production checks verified 43/43 authentication/API/MCP checks and 12/12 focused live Genie
+checks on `d5febfd`. Browser signup, login, logout and profile refresh were verified on the preceding build.
+See [Phase 2](docs/PHASE2_SIGNOFF.md) and [Phase 6](docs/PHASE6_SIGNOFF.md). Voice with a real microphone,
+full mobile checkout on a physical device and production restart recovery remain unverified.
 
 ## Performance, reliability and operations
 
@@ -272,7 +285,7 @@ and is shared by every key of the project.
 
 One evaluation intent took about 3 model requests, so a chat ordering session needs roughly 4 to 9, which is
 **about 55 to 125 sessions a day**. A full run of the 40 intents and 9 scenarios uses around a third of a day.
-Confirming, tracking, cancelling, browsing, the cart and MCP clients use no quota.
+Direct catalogue browsing, cart operations, MCP clients and deterministic chat confirmations and tracking use no model quota. Natural-language browsing and recommendations use the model.
 
 * Per-minute limits and outages are retried twice, waiting as long as the provider asks, with jitter otherwise.
 * A used-up daily quota is not retried. The chat says so and points to what still works.
@@ -286,9 +299,7 @@ Confirming, tracking, cancelling, browsing, the cart and MCP clients use no quot
 * Render's free service sleeps after 15 minutes without traffic and takes about a minute to wake. It can be
   restarted at any time, and a workspace gets 750 free instance hours per calendar month, shared by all its
   free services. An always-on instance costs $7 a month.
-* Supabase's free plan pauses a project after a week without activity, includes 500 MB and has **no automatic
-  backups**. The catalogue is re-seeded from [dataset/](dataset) if the tables are empty; accounts and orders
-  would be lost, so export them before the deadline if they matter.
+* Supabase's free plan can pause a project with low activity over seven days. Paused projects retain their data and settings and can be restored. Free-plan downloadable database backups are unavailable. Check project activity and export important records before the deadline. [Supabase project pausing](https://supabase.com/docs/guides/platform/free-project-pausing).
 
 ### Troubleshooting
 
@@ -318,20 +329,32 @@ Local server from commit `6025ca1`, in-memory database and live `gemini-3.5-flas
 | Errors / retries | 0 / 0 |
 | Constraint violations (diet, allergen, cap, premature order) | 0 |
 | Tool calls | 71 total, 1.78 per intent |
-| Mean latency | 4,649.68 ms per intent, 8,815 ms p95 per turn |
+| Mean latency | 4,133.04 ms per turn, 4,649.68 ms per intent |
+| P95 latency | 8,815 ms per turn |
 | Tokens | 312,805 input, 2,983 output |
 | Estimated cost | $0.101299 at standard paid-tier rates |
 | Scenarios | 9/9 passed, 17 turns, 34 tool calls |
+| Scenario mean tool calls | 3.78 per scenario |
 | Scenario latency | 4,871.12 ms mean per turn, 12,009 ms p95 |
 | Scenario tokens | 176,929 input, 1,961 output |
+| Scenario estimated cost | $0.0579812 at standard paid-tier rates |
 
 The three intent failures were dataset gaps for named dishes in the requested cities. No matching open
-restaurant served those dishes, so the agent declined and the evaluator recorded a missing preview.
+restaurant served those dishes, so the agent declined without creating an unsupported cart or order.
+The original criteria recorded each missing preview as a failure (#5, #15, #29). All nine scenarios passed.
 See [intent results](docs/eval-results.md), [scenario results](docs/scenario-results.json),
 [scenario metrics](docs/scenario-metrics.json), and [failure analysis](docs/evaluation-2026-12-25.md).
 Costs use [Google's standard rates](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite)
 and reported tokens. Five intent turns and three scenario turns had no usage field. These are estimates.
 Earlier runs are described in [docs/eval-notes.md](docs/eval-notes.md).
+The focused production run on `d5febfd` passed 12/12 checks covering live Genie ordering, tracking,
+constraints, clarification and preference memory. See [Phase 6 sign-off](docs/PHASE6_SIGNOFF.md).
+
+To reproduce, start a separate server on port 3100 with `PGLITE_DIR=memory://eval`, an empty `DATABASE_URL`,
+all three Supabase configuration values empty, and only the Gemini provider key configured. Prevent `.env`
+from loading live database credentials. Run `BASE_URL=http://localhost:3100 EVAL_DELAY_MS=9000 npm run eval`
+and `BASE_URL=http://localhost:3100 EVAL_DELAY_MS=6000 npm run scenarios` in a shell supporting inline
+environment assignments. Stop the isolated server after both runs. Model output can vary across runs.
 
 ## Deployment
 
@@ -340,7 +363,8 @@ Set `DATABASE_URL` to Supabase: most hosts erase local disks on redeploy. Server
 for the order worker and SSE. The app must stay up until 31 January 2027, so avoid plans that sleep when idle,
 and check the Supabase and Gemini free-tier limits.
 
-Render redeploys on a push to `main`; `commit` in `/api/health` shows which build is running. Live results are
+Render can redeploy automatically on a push to `main` if enabled; otherwise use Manual Deploy in the dashboard.
+`commit` in `/api/health` shows which build is running. Live results are
 under [Production checks](#production-checks). An earlier check on 23 December also placed one order through chat
 with the real model (18 s), on a much older build.
 

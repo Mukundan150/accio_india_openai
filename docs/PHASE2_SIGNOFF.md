@@ -83,6 +83,16 @@ References: [Supabase API grants](https://supabase.com/docs/guides/api/securing-
 
 ## Release status
 
-GitHub `main` was verified at `b9c76dd` after the push. Render health remained good on `6025ca1`
-through the monitoring window. Post-deployment confirmation and smoke tests are pending the new
-build becoming live. Database permission changes remain pending separate approval.
+GitHub `main` advanced to `d5febfd`, which includes both approved commits. Following the manual
+deployment, Render health returned HTTP 200, database true and commit `d5febfd`.
+
+The focused production API and MCP run completed with **43/43 checks passed**, zero failures.
+Fresh signup and password login, blank-name rejection, disabled recovery endpoints (501), invalid
+credentials, profile persistence, bearer revocation, evaluation-token creation, cross-user cart,
+conversation, order confirmation, tracking and subscription isolation all passed. The SDK listed
+all 10 MCP tools and rejected an invalid bearer. The test order was cancelled. Direct browser
+navigation to `/reset-password` showed “Password reset unavailable” and a login link.
+
+Authentication release verification is complete. Database permissions remain subject to separate
+approval. No permission-changing SQL was executed. The earlier browser signup and session tests
+were conducted on the predecessor build; this release's focused signup and login checks used REST.
