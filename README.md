@@ -7,14 +7,14 @@ Genie is its ordering assistant. One Express server provides the commerce API, t
 **MCP endpoint:** https://accio-india-openai.onrender.com/mcp
 **Evaluation token:** `POST https://accio-india-openai.onrender.com/api/eval/token`
 
-## Status (24 December 2026)
+## Status (25 December 2026)
 
 | Area | State |
 | --- | --- |
 | Commerce API, guardrails, order lifecycle, MCP server | Built; covered by automated tests |
 | Web app | Built; registration, cart, preview, checkout, tracking and explore clicked through locally |
 | Agent with a real LLM | Run locally with `gemini-3.5-flash-lite` |
-| Evaluations on `intents.json` | 36 of 40 passed on an earlier agent version; final code not yet run |
+| Evaluations on `intents.json` | 37/40 intents and 9/9 scenarios passed on the isolated live-model run |
 | Supabase Postgres and Supabase Auth | Tested against a real project (see below) |
 | Deployment | Live on Render (see below); the Dockerfile is untested |
 | Voice input and speech output | Built on browser APIs; **not tested with a microphone** |
@@ -299,22 +299,29 @@ press read aloud and then the microphone (speech should stop); deny the permissi
 
 ## Evaluation results
 
-**The final code has not been evaluated yet.** The run below is from earlier on 24 December, before the last agent
-changes. Run locally with `gemini-3.5-flash-lite` (free tier):
+Local server from commit `6025ca1`, in-memory database and live `gemini-3.5-flash-lite`, 25 December 2026. Both runs completed without quota errors.
 
 | Measure | Result |
 | --- | --- |
 | Intents run | 40 |
-| Passed | 36 (90%) |
+| Passed | 37 (92.5%) |
+| Errors / retries | 0 / 0 |
 | Constraint violations (diet, allergen, cap, premature order) | 0 |
-| Mean tool calls | 1.75 |
-| Mean latency | 6.0 s |
-| Cost | not computed |
+| Tool calls | 71 total, 1.78 per intent |
+| Mean latency | 4,649.68 ms per intent, 8,815 ms p95 per turn |
+| Tokens | 312,805 input, 2,983 output |
+| Estimated cost | $0.101299 at standard paid-tier rates |
+| Scenarios | 9/9 passed, 17 turns, 34 tool calls |
+| Scenario latency | 4,871.12 ms mean per turn, 12,009 ms p95 |
+| Scenario tokens | 176,929 input, 1,961 output |
 
-Three failures ask for dishes that do not exist in that city; in the fourth the model listed dishes instead of
-building the cart. Method, earlier failures and limits:
-[docs/eval-notes.md](docs/eval-notes.md). The free tier allows 15 model requests a minute; one chat turn
-can use several, so heavy use will be delayed or refused.
+The three intent failures were dataset gaps for named dishes in the requested cities. No matching open
+restaurant served those dishes, so the agent declined and the evaluator recorded a missing preview.
+See [intent results](docs/eval-results.md), [scenario results](docs/scenario-results.json),
+[scenario metrics](docs/scenario-metrics.json), and [failure analysis](docs/evaluation-2026-12-25.md).
+Costs use [Google's standard rates](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite)
+and reported tokens. Five intent turns and three scenario turns had no usage field. These are estimates.
+Earlier runs are described in [docs/eval-notes.md](docs/eval-notes.md).
 
 ## Deployment
 

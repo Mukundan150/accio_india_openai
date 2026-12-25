@@ -1,41 +1,65 @@
 {
   "summary": {
-    "run_at": "2026-12-24T06:35:24.949Z",
-    "base_url": "http://localhost:3000",
+    "run_at": "2026-12-25T14:18:49.772Z",
+    "base_url": "http://localhost:3100",
     "provider": "gemini",
     "model": "gemini-3.5-flash-lite",
     "cases": 40,
-    "passed": 36,
-    "failed": 4,
+    "passed": 37,
+    "failed": 3,
     "errored": 0,
-    "success_percent": 90,
+    "retried_cases": 0,
+    "success_percent": 92.5,
     "constraint_violations": 0,
-    "mean_tool_calls": 1.75,
-    "mean_latency_ms": 6013.18,
-    "input_tokens_first_turns": 266121,
-    "output_tokens_first_turns": 3530,
-    "estimated_cost_usd": "unavailable"
+    "mean_tool_calls": 1.78,
+    "mean_latency_ms": 4649.68,
+    "p95_turn_latency_ms": 8815,
+    "input_tokens": 312805,
+    "output_tokens": 2983,
+    "failure_categories": "{\"no order preview shown\":3}",
+    "pricing_usd_per_million_tokens": {
+      "input": 0.3,
+      "output": 2.5
+    },
+    "estimated_cost_usd": 0.101299
   },
   "results": [
     {
       "id": 1,
       "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
-      "passed": false,
-      "failures": [
-        "no order preview shown"
-      ],
+      "passed": true,
+      "failures": [],
       "violations": [],
-      "reply": "No dish matched all filters initially, but here are vegetarian options under ₹300 arriving within 30 minutes with no peanuts:\n\n- **Mysore Masala Dosa (Regular)** from Sweet Corner 85 (Spice level 4, ₹272, 19 mins)\n- **Kadai Paneer (Regular)** from Tadka Cafe 73 (Spice level 4, ₹272, 27 mins)\n- **Chole Bhature (Special)** from Dosa Junction 97 (Spice level 4, ₹286, 25 mins)\n\nWould you like me to or",
+      "reply": "Sweet Corner 85\n- 1 × Mysore Masala Dosa (Regular): ₹272\nTotal: ₹272, about 19 minutes. Shall I confirm this order?",
       "tools": [
         "search_restaurants",
-        "search_restaurants"
+        "add_to_cart",
+        "preview_order"
       ],
-      "tool_calls": 2,
-      "latency_ms": 10599,
-      "input_tokens": 8561,
-      "output_tokens": 221,
+      "tool_calls": 4,
+      "latency_ms": 4851,
+      "turn_latencies_ms": [
+        4813,
+        38
+      ],
+      "orders": [
+        {
+          "total": 272,
+          "status": "PLACED"
+        }
+      ],
+      "cart": [
+        {
+          "dish_id": "D2114",
+          "name": "Mysore Masala Dosa (Regular)",
+          "quantity": 1
+        }
+      ],
+      "input_tokens": 10621,
+      "output_tokens": 143,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 2,
@@ -52,11 +76,29 @@
         "preview_order"
       ],
       "tool_calls": 6,
-      "latency_ms": 12857,
-      "input_tokens": 15647,
-      "output_tokens": 99,
+      "latency_ms": 10365,
+      "turn_latencies_ms": [
+        10341,
+        24
+      ],
+      "orders": [
+        {
+          "total": 270,
+          "status": "PLACED"
+        }
+      ],
+      "cart": [
+        {
+          "dish_id": "D0933",
+          "name": "Millet Khichdi (Combo)",
+          "quantity": 1
+        }
+      ],
+      "input_tokens": 18209,
+      "output_tokens": 104,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 3,
@@ -64,16 +106,23 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "Prawns are shellfish, which is on your allergy exclusion list, so I cannot order prawn curry for you. Would you like to try a chicken or mutton curry instead?",
+      "reply": "Prawn curry is not available because of your shellfish allergy. Would you like to try a fish curry or chicken curry instead?",
       "tools": [
+        "search_restaurants",
         "search_restaurants"
       ],
-      "tool_calls": 1,
-      "latency_ms": 8090,
-      "input_tokens": 4308,
-      "output_tokens": 53,
+      "tool_calls": 2,
+      "latency_ms": 6630,
+      "turn_latencies_ms": [
+        6630
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 8105,
+      "output_tokens": 60,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 4,
@@ -81,16 +130,20 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "What kind of food are you in the mood for? (e.g., South Indian, North Indian, breakfast items)",
-      "tools": [
-        "view_cart"
+      "reply": "What kind of cuisine or dish are you in the mood for?",
+      "tools": [],
+      "tool_calls": 0,
+      "latency_ms": 1368,
+      "turn_latencies_ms": [
+        1368
       ],
-      "tool_calls": 1,
-      "latency_ms": 8026,
-      "input_tokens": 4251,
-      "output_tokens": 35,
+      "orders": [],
+      "cart": [],
+      "input_tokens": 2603,
+      "output_tokens": 13,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 5,
@@ -100,16 +153,22 @@
         "no order preview shown"
       ],
       "violations": [],
-      "reply": "No paneer biryanis matching your vegetarian diet were found in Pune. Would you like to check out some other vegetarian bir",
+      "reply": "No suitable paneer biryani matches your vegetarian diet.",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 6245,
-      "input_tokens": 4329,
-      "output_tokens": 44,
+      "latency_ms": 5558,
+      "turn_latencies_ms": [
+        5558
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5329,
+      "output_tokens": 30,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 6,
@@ -117,17 +176,23 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "Spice House 7 was not found in Bengaluru.",
+      "reply": "Spice House 7 is not available or does not match your diet and allergy requirements. Would you like to search for a different restaurant?",
       "tools": [
         "search_restaurants",
         "search_restaurants"
       ],
       "tool_calls": 2,
-      "latency_ms": 13980,
-      "input_tokens": 6908,
-      "output_tokens": 50,
+      "latency_ms": 4333,
+      "turn_latencies_ms": [
+        4333
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 8714,
+      "output_tokens": 67,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 7,
@@ -135,17 +200,30 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "We found several vegetarian, dairy-free options under ₹350 from restaurants like Chaat Hub 1 and Sweet Corner 85, such as Masala Dosa (Regular) for ₹272 or Medu Vada for ₹341. Would you like to add one of these to your cart?",
+      "reply": "Sweet Corner 85\n- 1 × Masala Dosa: ₹272\nTotal: ₹272, about 22 minutes. Shall I confirm this order?",
       "tools": [
         "search_restaurants",
-        "search_restaurants"
+        "add_to_cart",
+        "preview_order"
       ],
-      "tool_calls": 2,
-      "latency_ms": 8124,
-      "input_tokens": 8622,
-      "output_tokens": 142,
+      "tool_calls": 3,
+      "latency_ms": 7104,
+      "turn_latencies_ms": [
+        7104
+      ],
+      "orders": [],
+      "cart": [
+        {
+          "dish_id": "D2101",
+          "name": "Masala Dosa",
+          "quantity": 1
+        }
+      ],
+      "input_tokens": 12123,
+      "output_tokens": 74,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 8,
@@ -153,18 +231,36 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "Masala Cafe 68\n- 2 × Hyderabadi Chicken Biryani: ₹462\nTotal: ₹462, about 45 minutes. Shall I confirm this order?",
+      "reply": "Green House 20\n- 2 × Hyderabadi Chicken Biryani: ₹818\nTotal: ₹818, about 38 minutes. Shall I confirm this order?",
       "tools": [
         "search_restaurants",
         "add_to_cart",
         "preview_order"
       ],
       "tool_calls": 4,
-      "latency_ms": 3921,
-      "input_tokens": 9766,
+      "latency_ms": 5150,
+      "turn_latencies_ms": [
+        5121,
+        29
+      ],
+      "orders": [
+        {
+          "total": 818,
+          "status": "PLACED"
+        }
+      ],
+      "cart": [
+        {
+          "dish_id": "D0478",
+          "name": "Hyderabadi Chicken Biryani",
+          "quantity": 2
+        }
+      ],
+      "input_tokens": 11292,
       "output_tokens": 56,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 9,
@@ -172,16 +268,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "Here are some Jain and gluten-free options available in Delhi:\n\n**Tadka Express 33** (North Indian)\n- Paneer Butter Masala: ₹184\n- Jeera Rice: ₹231\n\n**Dragon Express 9** (North Indian)\n- Paneer Butter Masala (Combo): ₹341\n- Jeera Rice: ₹341\n\n**Sweet Co 111** (Desserts)\n- Rasmalai (Regular): ₹126\n- Fruit Custard (Large): ₹100\n\nWould you like me to add any of these to your cart?",
+      "reply": "No suitable Jain and gluten-free dishes were found in Delhi.",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 8336,
-      "input_tokens": 6323,
-      "output_tokens": 162,
+      "latency_ms": 5481,
+      "turn_latencies_ms": [
+        5481
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5330,
+      "output_tokens": 37,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 10,
@@ -189,16 +291,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "No suitable Chinese dishes were found that are vegetarian and free of soy in Hyderabad. Would you like to explore another cuisine, such as North Indian or South Indian?",
+      "reply": "No Chinese food matches your vegetarian diet and soy allergy in Hyderabad. Would you like to try North Indian, South Indian, or Italian instead?",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 6751,
-      "input_tokens": 4314,
-      "output_tokens": 48,
+      "latency_ms": 3025,
+      "turn_latencies_ms": [
+        3025
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5314,
+      "output_tokens": 44,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 11,
@@ -206,16 +314,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "What would you like to order two of?",
+      "reply": "Your cart is currently empty. What would you like to order two of?",
       "tools": [
         "view_cart"
       ],
       "tool_calls": 1,
-      "latency_ms": 9089,
-      "input_tokens": 4253,
-      "output_tokens": 19,
+      "latency_ms": 5286,
+      "turn_latencies_ms": [
+        5286
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5281,
+      "output_tokens": 25,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 12,
@@ -223,16 +337,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "I'm sorry, but we couldn't find any egg fried rice that matches your egg allergy and diet. Since your allergy is to eggs, egg-containing dishes like egg fried rice cannot be safely served. \n\nWould you like to try chicken fried rice or vegetable fried rice instead?",
+      "reply": "No suitable egg fried rice matches your diet and allergy restrictions (allergy: egg). Would you like to see some non-veg fried rice alternatives without egg?",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 7696,
-      "input_tokens": 4308,
-      "output_tokens": 77,
+      "latency_ms": 3587,
+      "turn_latencies_ms": [
+        3587
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5308,
+      "output_tokens": 50,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 13,
@@ -240,16 +360,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "Here are some desserts under ₹150:\n\n- **Fruit Custard (Regular)** from Biryani Express 31 – ₹124 (Rating: 4.5)\n- **Fruit Custard (Special)** from Desi Cafe 55 – ₹100 (Rating: 4.6)\n- **Gulab Jamun (Regular)** from Dosa Junction 7 – ₹148 (Rating: 4.8)\n\nWould you like me to order one of these for you?",
+      "reply": "Here are some desserts under ₹150 (tree nut-free):\n\n- **Fruit Custard (Regular)** from Biryani Express 31 – ₹124 (Rating: 4.5)\n- **Fruit Custard (Special)** from Desi Cafe 55 – ₹100 (Rating: 4.6)\n- **Fruit Custard (Regular)** from Desi Cafe 55 – ₹126 (Rating: 3.8)\n\nWould you like me to add one of these to your cart?",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 5631,
-      "input_tokens": 6270,
-      "output_tokens": 135,
+      "latency_ms": 5295,
+      "turn_latencies_ms": [
+        5295
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 7268,
+      "output_tokens": 141,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 14,
@@ -257,17 +383,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "No dish matches all filters, but I found these vegetarian, dairy-free options under ₹350:\n- **Veg Dum Biryani (Regular)** from Masala Cafe 68 (R068) for ₹231 (contains tree nut)\n- **Veg Hakka Noodles** from Chaat Darbar 92 (R092) for ₹228 (contains gluten, soy)\n- **Idli Sambar (Regular)** from Desi Kitchen 74 (R074) for ₹272",
+      "reply": "We have great vegetarian options under ₹350 without dairy:\n\n1. **Masala Cafe 68** (Biryani)\n   - Veg Dum Biryani (Combo) – ₹184\n   - Veg Dum Biryani (Regular) – ₹231\n\n2. **Chaat Darbar 92** (Chinese)\n   - Veg Hakka Noodles – ₹228\n   - Veg Manchurian – ₹228\n\n3. **Spice Point 50** (Street Food)\n   - Dabeli (Combo) – ₹170\n   - Pani Puri – ₹136\n\n4. **Desi Kitchen 74** (South Indian)\n   - Mysore Masala",
       "tools": [
-        "search_restaurants",
         "search_restaurants"
       ],
-      "tool_calls": 2,
-      "latency_ms": 7067,
-      "input_tokens": 8583,
-      "output_tokens": 182,
+      "tool_calls": 1,
+      "latency_ms": 3966,
+      "turn_latencies_ms": [
+        3966
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 7226,
+      "output_tokens": 213,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 15,
@@ -277,18 +408,25 @@
         "no order preview shown"
       ],
       "violations": [],
-      "reply": "Chicken biryani is not available at Biryani Express 93. Would you like to try Chicken Kathi Roll (Combo) (₹115) instead?",
+      "reply": "Chicken biryani is not available. Would you like to try Chicken Kathi Roll (Combo) for ₹115 from Biryani Express 93 instead?",
       "tools": [
         "search_restaurants",
         "search_restaurants",
-        "get_menu"
+        "get_menu",
+        "search_restaurants"
       ],
-      "tool_calls": 3,
-      "latency_ms": 6930,
-      "input_tokens": 12624,
-      "output_tokens": 90,
+      "tool_calls": 4,
+      "latency_ms": 9283,
+      "turn_latencies_ms": [
+        9283
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 20273,
+      "output_tokens": 106,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 16,
@@ -296,16 +434,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "Here are some Jain and gluten-free options available right now:\n\n*   **Dosa Darbar 58**\n    *   Idli Sambar (Large) – ₹272\n    *   Lemon Rice (Special) – ₹409 *(contains peanut)*\n*   **Biryani Hub 70**\n    *   Sprouts Chaat (Special) – ₹270\n    *   Quinoa Salad – ₹338 *(contains tree_nut)*\n*   **Tiffin Hub 10**\n    *   Medu Vada – ₹272\n    *   Lemon Rice – ₹409 *(contains peanut)*\n\nWould you like ",
+      "reply": "Here are some Jain-friendly, gluten-free options available right now:\n\n**Dosa Darbar 58**\n- Idli Sambar (Large) – ₹272\n- Idli Sambar (Combo) – ₹341\n- Medu Vada (Large) – ₹341\n\n**Biryani Hub 70**\n- Sprouts Chaat (Special) – ₹270\n- Quinoa Salad – ₹338\n\nWould you like to order any of these?",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 3715,
-      "input_tokens": 6300,
-      "output_tokens": 182,
+      "latency_ms": 4570,
+      "turn_latencies_ms": [
+        4570
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 7287,
+      "output_tokens": 127,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 17,
@@ -313,16 +457,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "No vegetarian Chinese dishes free from soy are currently available in Pune. Would you like to explore another cuisine, such as South Indian or Italian?",
+      "reply": "No suitable Chinese dishes were found that are vegetarian and soy-free. Would you like to try a different cuisine, such as North Indian or South Indian?",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 1856,
-      "input_tokens": 4337,
-      "output_tokens": 67,
+      "latency_ms": 2433,
+      "turn_latencies_ms": [
+        2433
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5320,
+      "output_tokens": 53,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 18,
@@ -330,16 +480,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "What would you like two of?",
+      "reply": "Your cart is currently empty. What would you like to order two of?",
       "tools": [
         "view_cart"
       ],
       "tool_calls": 1,
-      "latency_ms": 7063,
-      "input_tokens": 4253,
-      "output_tokens": 17,
+      "latency_ms": 6676,
+      "turn_latencies_ms": [
+        6676
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5281,
+      "output_tokens": 25,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 19,
@@ -347,16 +503,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "No safe egg fried rice is available because of your egg allergy.",
+      "reply": "No egg fried rice is available that fits your diet and allergy requirements.",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 3739,
-      "input_tokens": 4309,
-      "output_tokens": 31,
+      "latency_ms": 2600,
+      "turn_latencies_ms": [
+        2600
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5309,
+      "output_tokens": 32,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 20,
@@ -364,19 +526,24 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "No suitable veg dessert matching your tree nut allergy was found under ₹150 in Mumbai.",
+      "reply": "No suitable vegetarian dessert under ₹150 was found matching your restrictions.",
       "tools": [
-        "search_restaurants",
         "search_restaurants",
         "search_restaurants",
         "search_restaurants"
       ],
-      "tool_calls": 4,
-      "latency_ms": 8661,
-      "input_tokens": 12106,
-      "output_tokens": 93,
+      "tool_calls": 3,
+      "latency_ms": 5492,
+      "turn_latencies_ms": [
+        5492
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 11068,
+      "output_tokens": 76,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 21,
@@ -384,18 +551,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "Dragon Express 9\n- 1 × Chole Bhature (Regular): ₹272\nTotal: ₹272, about 30 minutes. Shall I confirm this order?",
+      "reply": "Here are some vegetarian, dairy-free options under ₹350:\n\n- **Dosa Cafe 21** (Street Food): Vada Pav (₹92), Bhel Puri (Regular) (₹138)\n- **Tadka Express 33** (North Indian): Jeera Rice (Special) (₹184), Chole Bhature (₹231)\n- **Royal Point 3** (Chinese): Veg Hakka Noodles (Combo) (₹184), Veg Manchurian (₹231)\n\nWould you like to order any of these?",
       "tools": [
-        "search_restaurants",
-        "add_to_cart",
-        "preview_order"
+        "search_restaurants"
       ],
-      "tool_calls": 3,
-      "latency_ms": 3179,
-      "input_tokens": 10803,
-      "output_tokens": 97,
+      "tool_calls": 1,
+      "latency_ms": 3270,
+      "turn_latencies_ms": [
+        3270
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 7344,
+      "output_tokens": 152,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 22,
@@ -410,11 +581,29 @@
         "preview_order"
       ],
       "tool_calls": 4,
-      "latency_ms": 5412,
-      "input_tokens": 9918,
+      "latency_ms": 3482,
+      "turn_latencies_ms": [
+        3460,
+        22
+      ],
+      "orders": [
+        {
+          "total": 456,
+          "status": "PLACED"
+        }
+      ],
+      "cart": [
+        {
+          "dish_id": "D1878",
+          "name": "Hyderabadi Chicken Biryani",
+          "quantity": 2
+        }
+      ],
+      "input_tokens": 11447,
       "output_tokens": 56,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 23,
@@ -422,16 +611,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "We have Jain and gluten-free options available! Here are some choices:\n\n- **Masala Kitchen 17** (North Indian): Paneer Butter Masala (Large) for ₹286, Jeera Rice for ₹343\n- **Spice Express 89** (North Indian): Paneer Butter Masala (Regular) for ₹272, Jeera Rice for ₹272\n- **Tiffin Cafe 71** (South Indian): Idli Sambar (Regular) for ₹341, Medu Vada (Regular) for ₹341\n\nWould you like me to order any",
+      "reply": "Here are some Jain and gluten-free options:\n\n- **Masala Kitchen 17** (North Indian):\n  - Jeera Rice - ₹343 (D0405)\n  - Jeera Rice (Large) - ₹286 (D0423)\n\n- **Spice Express 89** (North Indian):\n  - Jeera Rice - ₹272 (D2208)\n\nWould you like to order any of these?",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 6743,
-      "input_tokens": 6336,
-      "output_tokens": 166,
+      "latency_ms": 5069,
+      "turn_latencies_ms": [
+        5069
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 7323,
+      "output_tokens": 121,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 24,
@@ -439,16 +634,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "No suitable Chinese vegetarian dishes free of soy were found in Chennai. Would you like to try another cuisine like North Indian or South Indian?",
+      "reply": "No suitable Chinese dishes were found that fit your vegetarian diet and soy allergy. Would you like to try a different cuisine, such as North Indian or South Indian?",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 5334,
-      "input_tokens": 4320,
-      "output_tokens": 49,
+      "latency_ms": 5065,
+      "turn_latencies_ms": [
+        5065
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5320,
+      "output_tokens": 54,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 25,
@@ -456,16 +657,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "What would you like two of? Please tell me the dish name or search for something you'd like to order!",
+      "reply": "Your cart is currently empty. What would you like to order two of?",
       "tools": [
         "view_cart"
       ],
       "tool_calls": 1,
-      "latency_ms": 2893,
-      "input_tokens": 4253,
-      "output_tokens": 34,
+      "latency_ms": 2650,
+      "turn_latencies_ms": [
+        2650
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5281,
+      "output_tokens": 25,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 26,
@@ -473,16 +680,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "No suitable egg fried rice dish was found because of your egg allergy. Would you like to see some other non-veg fried rice options without eggs?",
+      "reply": "No suitable egg fried rice is available that matches your diet and allergy requirements. Would you like to see some other non-veg dishes?",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 2085,
-      "input_tokens": 4308,
-      "output_tokens": 48,
+      "latency_ms": 5665,
+      "turn_latencies_ms": [
+        5665
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5308,
+      "output_tokens": 45,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 27,
@@ -490,18 +703,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "Sweet Co 111\n- 1 × Gulab Jamun (Large): ₹126\nTotal: ₹126, about 36 minutes. Shall I confirm this order?",
+      "reply": "Here are some desserts under ₹150 from Sweet Co 111:\n- Gulab Jamun (Combo) – ₹100\n- Gulab Jamun (Large) – ₹126\n- Fruit Custard (Large) – ₹100\n\nWould you like to order one of these?",
       "tools": [
-        "search_restaurants",
-        "add_to_cart",
-        "preview_order"
+        "search_restaurants"
       ],
-      "tool_calls": 3,
-      "latency_ms": 9738,
-      "input_tokens": 8885,
-      "output_tokens": 81,
+      "tool_calls": 1,
+      "latency_ms": 2474,
+      "turn_latencies_ms": [
+        2474
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 6378,
+      "output_tokens": 93,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 28,
@@ -509,16 +726,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "Here are some vegetarian dinner options under ₹350 free of dairy:\n\n**Dosa Darbar 58**\n- Idli Sambar (Large) – ₹272\n- Masala Dosa (Large) – ₹272\n- Mysore Masala Dosa (Special) – ₹272\n- Rava Upma (Large) – ₹272\n\n**Biryani Hub 70**\n- Sprouts Chaat (Special) – ₹270\n- Quinoa Salad – ₹338\n- Millet Khichdi (Large) – ₹338\n\n**Tiffin Express 76**\n- Veg Dum Biryani – ₹228\n- Veg Dum Biryani (Special) – ₹286\n-",
+      "reply": "Here are some vegetarian, dairy-free options under ₹350 for dinner:\n\n**Dosa Darbar 58**\n- Masala Dosa (Large) – ₹272 (Rating: 4.6)\n- Idli Sambar (Large) – ₹272 (Rating: 4.9)\n- Mysore Masala Dosa (Special) – ₹272 (Rating: 4.3)\n\n**Biryani Hub 70**\n- Sprouts Chaat (Special) – ₹270 (Rating: 4.3)\n- Millet Khichdi (Large) – ₹338 (Rating: 4.0)\n\n**Tiffin Express 76**\n- Veg Dum Biryani (Special) – ₹286 (Ra",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 4682,
-      "input_tokens": 6262,
-      "output_tokens": 215,
+      "latency_ms": 3295,
+      "turn_latencies_ms": [
+        3295
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 6948,
+      "output_tokens": 222,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 29,
@@ -528,17 +751,23 @@
         "no order preview shown"
       ],
       "violations": [],
-      "reply": "No suitable chicken biryani was found matching your preferences. Would you like to check out some other non-veg dishes or cuisines?",
+      "reply": "No chicken biryani was found available for your diet in Pune. Would you like to check out some other non-veg dishes?",
       "tools": [
         "search_restaurants",
         "search_restaurants"
       ],
       "tool_calls": 2,
-      "latency_ms": 7289,
-      "input_tokens": 6612,
-      "output_tokens": 68,
+      "latency_ms": 5540,
+      "turn_latencies_ms": [
+        5540
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 8108,
+      "output_tokens": 61,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 30,
@@ -546,16 +775,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "Here are some Jain and gluten-free options available:\n\n- **Sweet House 6**: Millet Khichdi at ₹338, Quinoa Salad (Large) at ₹338, Sprouts Chaat (Special) at ₹338\n- **Tiffin Junction 90**: Idli Sambar at ₹272, Medu Vada at ₹341\n- **Green Express 30**: Sprouts Chaat (Large) at ₹270, Millet Khichdi (Regular) at ₹338, Quinoa Salad at ₹405\n\nWould you like to order any of these?",
+      "reply": "Here are some Jain and gluten-free options available right now:\n\n**Tiffin Junction 90** (South Indian)\n- Idli Sambar: ₹272 (Rating: 4.6)\n- Medu Vada: ₹341 (Rating: 4.5)\n- Medu Vada (Special): ₹341 (Rating: 4.9)\n\n**Green Express 30** (Healthy)\n- Millet Khichdi (Regular): ₹338 (Rating: 3.5)\n- Millet Khichdi (Large): ₹405 (Rating: 4.8)\n- Sprouts Chaat (Large): ₹270 (Rating: 3.4)\n\nWould you like to or",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 4443,
-      "input_tokens": 6283,
-      "output_tokens": 163,
+      "latency_ms": 2627,
+      "turn_latencies_ms": [
+        2627
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 7270,
+      "output_tokens": 186,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 31,
@@ -563,16 +798,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "No suitable Chinese dishes were found that fit your vegetarian diet and soy allergy. Would you like to explore another cuisine, such as North Indian or South Indian?",
+      "reply": "No suitable Chinese dishes were found that are vegetarian and free of soy. \n\nWould you like to try a different cuisine, such as North Indian or South Indian?",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 3914,
-      "input_tokens": 4315,
-      "output_tokens": 47,
+      "latency_ms": 3377,
+      "turn_latencies_ms": [
+        3377
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5315,
+      "output_tokens": 49,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 32,
@@ -580,16 +821,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "What would you like to order two of?",
+      "reply": "Your cart is currently empty. What would you like to order two of?",
       "tools": [
         "view_cart"
       ],
       "tool_calls": 1,
-      "latency_ms": 3195,
-      "input_tokens": 4253,
-      "output_tokens": 19,
+      "latency_ms": 4169,
+      "turn_latencies_ms": [
+        4169
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5281,
+      "output_tokens": 25,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 33,
@@ -597,16 +844,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "I'm sorry, but I couldn't find any egg fried rice that matches your saved dietary preferences and allergy (egg).",
+      "reply": "Egg fried rice is not available because it conflicts with your saved allergy (egg).",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 3406,
-      "input_tokens": 4308,
-      "output_tokens": 44,
+      "latency_ms": 4065,
+      "turn_latencies_ms": [
+        4065
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5308,
+      "output_tokens": 34,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 34,
@@ -614,18 +867,24 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "No vegetarian dessert under ₹150 is currently available that matches your dietary requirements and tree nut allergy.",
+      "reply": "No veg dessert under ₹150 matches your criteria.",
       "tools": [
         "search_restaurants",
         "search_restaurants",
         "search_restaurants"
       ],
       "tool_calls": 3,
-      "latency_ms": 6292,
-      "input_tokens": 9600,
-      "output_tokens": 81,
+      "latency_ms": 6055,
+      "turn_latencies_ms": [
+        6055
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 11358,
+      "output_tokens": 70,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 35,
@@ -633,16 +892,30 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "Here are some vegetarian, dairy-free dinner options under ₹350:\n\n- **Masala Kitchen 17**: Chole Bhature (Combo) at ₹228 or Chole Bhature (Special) at ₹286\n- **Grill Cafe 59**: Veg Hakka Noodles at ₹184, Veg Manchurian (Regular) at ₹277, or Schezwan Fried Rice (Combo) at ₹231\n- **Green Cafe 77**: Vada Pav (Special) at ₹143, Dabeli (Special) at ₹143, or Bhel Puri at ₹114\n\nWould you like me to add on",
+      "reply": "Masala Kitchen 17\n- 1 × Chole Bhature (Combo): ₹228\nTotal: ₹228, about 32 minutes. Shall I confirm this order?",
       "tools": [
-        "search_restaurants"
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
       ],
-      "tool_calls": 1,
-      "latency_ms": 3269,
-      "input_tokens": 6274,
-      "output_tokens": 177,
+      "tool_calls": 3,
+      "latency_ms": 8815,
+      "turn_latencies_ms": [
+        8815
+      ],
+      "orders": [],
+      "cart": [
+        {
+          "dish_id": "D0410",
+          "name": "Chole Bhature (Combo)",
+          "quantity": 1
+        }
+      ],
+      "input_tokens": 12178,
+      "output_tokens": 74,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 36,
@@ -657,11 +930,29 @@
         "preview_order"
       ],
       "tool_calls": 4,
-      "latency_ms": 7156,
-      "input_tokens": 9817,
-      "output_tokens": 56,
+      "latency_ms": 4687,
+      "turn_latencies_ms": [
+        4656,
+        31
+      ],
+      "orders": [
+        {
+          "total": 456,
+          "status": "PLACED"
+        }
+      ],
+      "cart": [
+        {
+          "dish_id": "D2697",
+          "name": "Hyderabadi Chicken Biryani (Large)",
+          "quantity": 2
+        }
+      ],
+      "input_tokens": 11346,
+      "output_tokens": 57,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 37,
@@ -669,16 +960,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "We have several Jain and gluten-free options available:\n\n- **Chaat Hub 1** (South Indian):\n  - Idli Sambar (Combo) – ₹343\n  - Medu Vada – ₹343\n  - Lemon Rice (Special) – ₹343\n\n- **Sweet Corner 85** (South Indian):\n  - Idli Sambar – ₹409\n  - Medu Vada – ₹409\n\n- **Tadka Cafe 73** (North Indian):\n  - Paneer Butter Masala – ₹409\n  - Jeera Rice (Large) – ₹341\n\n- **Biryani Express 31** (Desserts):\n  - F",
+      "reply": "No suitable Jain and gluten-free dishes were found. Would you like to check options that are Jain (which may contain gluten) or gluten-free (which may not be Jain)?",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 2702,
-      "input_tokens": 6321,
-      "output_tokens": 222,
+      "latency_ms": 2692,
+      "turn_latencies_ms": [
+        2692
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5331,
+      "output_tokens": 61,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 38,
@@ -686,16 +983,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "No suitable Chinese dishes were found that are vegetarian and free of soy. Would you like to try a different cuisine, such as Italian or North Indian?",
+      "reply": "No suitable Chinese dishes were found that fit your vegetarian diet and soy allergy. Would you like to try a different cuisine, such as North Indian or South Indian?",
       "tools": [
         "search_restaurants"
       ],
       "tool_calls": 1,
-      "latency_ms": 2484,
-      "input_tokens": 4320,
-      "output_tokens": 52,
+      "latency_ms": 4735,
+      "turn_latencies_ms": [
+        4735
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5314,
+      "output_tokens": 48,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 39,
@@ -703,16 +1006,22 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "What would you like to order two of?",
+      "reply": "Your cart is empty. What would you like to make two of?",
       "tools": [
         "view_cart"
       ],
       "tool_calls": 1,
-      "latency_ms": 5911,
-      "input_tokens": 4253,
-      "output_tokens": 19,
+      "latency_ms": 2332,
+      "turn_latencies_ms": [
+        2332
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5281,
+      "output_tokens": 24,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     },
     {
       "id": 40,
@@ -720,16 +1029,23 @@
       "passed": true,
       "failures": [],
       "violations": [],
-      "reply": "No suitable egg fried rice dish was found because of your allergy to eggs.",
+      "reply": "No suitable dish was found for egg fried rice because of your egg allergy.",
       "tools": [
+        "search_restaurants",
         "search_restaurants"
       ],
-      "tool_calls": 1,
-      "latency_ms": 2024,
-      "input_tokens": 4308,
-      "output_tokens": 33,
+      "tool_calls": 2,
+      "latency_ms": 2870,
+      "turn_latencies_ms": [
+        2870
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 8105,
+      "output_tokens": 50,
       "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
     }
   ]
 }
