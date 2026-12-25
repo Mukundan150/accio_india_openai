@@ -1,0 +1,97 @@
+{
+  "summary": {
+    "run_at": "2026-12-25T14:02:17.932Z",
+    "base_url": "https://accio-india-openai.onrender.com",
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "cases": 3,
+    "passed": 3,
+    "failed": 0,
+    "errored": 0,
+    "retried_cases": 0,
+    "success_percent": 100,
+    "constraint_violations": 0,
+    "mean_tool_calls": 1,
+    "mean_latency_ms": 6621.33,
+    "p95_turn_latency_ms": 7277,
+    "input_tokens": 15925,
+    "output_tokens": 106,
+    "failure_categories": "{}",
+    "pricing_usd_per_million_tokens": {
+      "input": 0.3,
+      "output": 2.5
+    },
+    "estimated_cost_usd": 0.0050425
+  },
+  "results": [
+    {
+      "id": 23,
+      "text": "jain food, gluten free",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "reply": "No dishes matched your Jain and gluten-free preferences.",
+      "tools": [
+        "search_restaurants"
+      ],
+      "tool_calls": 1,
+      "latency_ms": 6068,
+      "turn_latencies_ms": [
+        6068
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5330,
+      "output_tokens": 35,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
+    },
+    {
+      "id": 24,
+      "text": "chinese food, I am allergic to soy",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "reply": "No suitable Chinese dishes were found that are vegetarian and free of soy in Chennai. Would you like to explore another cuisine like North Indian or South Indian?",
+      "tools": [
+        "search_restaurants"
+      ],
+      "tool_calls": 1,
+      "latency_ms": 6519,
+      "turn_latencies_ms": [
+        6519
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5314,
+      "output_tokens": 46,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
+    },
+    {
+      "id": 25,
+      "text": "make it two",
+      "passed": true,
+      "failures": [],
+      "violations": [],
+      "reply": "Your cart is currently empty. What would you like to order two of?",
+      "tools": [
+        "view_cart"
+      ],
+      "tool_calls": 1,
+      "latency_ms": 7277,
+      "turn_latencies_ms": [
+        7277
+      ],
+      "orders": [],
+      "cart": [],
+      "input_tokens": 5281,
+      "output_tokens": 25,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "attempts": 1
+    }
+  ]
+}

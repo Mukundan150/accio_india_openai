@@ -50,6 +50,16 @@ For development with reload: `npm run dev` (web on http://localhost:5173).
 
 See [.env.example](.env.example). Keys are read by the server only; none reach the browser.
 
+## AI usage log
+
+Codex reviewed the existing implementation against the brief, ran the build and automated tests,
+verified the deployed MCP flow, and ran the end-to-end evaluation. It also added standard-rate
+cost estimation to the evaluation script. Earlier implementation work is recorded in the Git
+history; the specific AI tools used for those commits are not documented here.
+
+The running Genie agent uses the configured language model for tool selection and responses.
+Commerce validation, confirmation and authorization are enforced by application code.
+
 ## Using Supabase
 
 1. Create a project **in the same region as your app server**. Set `DATABASE_URL` to its pooler connection
